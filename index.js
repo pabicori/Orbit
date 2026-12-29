@@ -1,23 +1,23 @@
-import * as schedule from './schedule.js';
-import {forkWorld,restoreBranch} from './branch.js?v=0808';
-import {pair} from './relation.js?v=0808';
-import {selectPrompt,profileRoles} from './npc.js?v=0808';
-import {payload,COLLECT,CARD,REVIEW} from './collection.js?v=0808';
-import {persist} from './storage.js?v=0808';
-import {readable,copyLegacy,fromCompanion} from "./policy.js?v=0808";
-import {latest} from './scene.js?v=0808';
-import * as sheet from './sheet.js?v=0808';
-import * as charm from './charm.js?v=0808';
-import {closed,tracked,phases,rename} from './lifecycle.js?v=0808';
-import * as jev from './jev.js?v=0808';
-import * as core from './core.js?v=0808';
-import { JUDGE, retryHint } from './prompts.js?v=0808';
-import { embedSource, syncIndex, searchIndex, dropIndex } from './search.js?v=0808';
+import * as schedule from './schedule.js?v=0902';
+import {forkWorld,restoreBranch} from './branch.js?v=0902';
+import {pair} from './relation.js?v=0902';
+import {selectPrompt,profileRoles} from './npc.js?v=0902';
+import {payload,COLLECT,CARD,REVIEW} from './collection.js?v=0902';
+import {persist} from './storage.js?v=0902';
+import {readable,copyLegacy,fromCompanion} from "./policy.js?v=0902";
+import {latest} from './scene.js?v=0902';
+import * as sheet from './sheet.js?v=0902';
+import * as charm from './charm.js?v=0902';
+import {closed,tracked,phases,rename} from './lifecycle.js?v=0902';
+import * as jev from './jev.js?v=0902';
+import * as core from './core.js?v=0902';
+import { JUDGE, retryHint } from './prompts.js?v=0902';
+import { embedSource, syncIndex, searchIndex, dropIndex } from './search.js?v=0902';
 
 const { roles, types, slot, invalid, fresh, stamp, status: stateOf, describeDays } = core;
 const ctx = () => SillyTavern.getContext(), c = ctx();
 const DEFAULTS = {
-  auto: false, deleteWithSource:true, skip: true, approval:"balanced", includeHidden:false, hideBadge:false, step: 20, budget: 300, reply: 3000, profile: '', reference: false,
+  auto: false, deleteWithSource:true, skip: true, approval:"balanced", includeHidden:false, hideBadge:false, hideBar:false, step: 20, budget: 300, reply: 3000, profile: '', reference: false,
   selectSource:false, screenNpc:false, dedupe: true, embed: false, embedMin: 0.35, judge: false, judgeProfile: '', judgeMode:'profile', jevThreshold:0.85, regen: false,
 };
 const opts = c.extensionSettings.asIsNext ??= {};
@@ -172,7 +172,22 @@ badge.innerHTML = `<svg aria-hidden="true" viewBox="0 0 28 28" fill="none" strok
 const counter = elm(badge,'span','',{className:'asis-count'});
 $('#send_but')?.before(badge);
 badge.oncontextmenu = e => { e.preventDefault(); open(); };
-function open(to) { if (to) tab = to; if (tab === '편집') tab = '기억'; render(); if (!dlg.open) dlg.showModal(); }
+// showModal로 열면 알림(toastr)이 창 뒤에 깔린다. 화면을 다 덮는 일반 창으로 열고 포커스는 직접 가둔다.
+let back=null;
+function open(to) {
+  if (to) tab = to; if (tab === '편집') tab = '기억';
+  if (!dlg.open) { back = document.activeElement; dlg.show ? dlg.show() : dlg.showModal(); dlg.scrollTop = 0; }
+  render(); dlg.focus?.({ preventScroll: true });
+}
+dlg.tabIndex=-1;dlg.setAttribute('aria-label','Orbit');
+dlg.addEventListener?.('keydown',e=>{
+  e.stopPropagation();
+  if(e.key==='Escape'&&!e.isComposing){e.preventDefault();dlg.close();return}
+  if(e.key!=='Tab')return;
+  const all=[...dlg.querySelectorAll('button,input:not([type=hidden]),select,textarea,summary')].filter(x=>!x.disabled&&x.offsetParent);
+  const edge=e.shiftKey?all[0]:all.at(-1);
+  if(document.activeElement===edge||document.activeElement===dlg&&e.shiftKey){e.preventDefault();(e.shiftKey?all.at(-1):all[0])?.focus()}
+});
 btn($('#extensions_settings2') || $('#extensions_settings') || document.body, 'Orbit · 기억과 일정', () => open()).id = 'asis-open';
 if ($('#extensionsMenu')) {
   const item = btn($('#extensionsMenu'), 'Orbit · 기억과 일정', () => open());
@@ -184,11 +199,45 @@ function refresh() {
   counter.hidden = !warn && !n;
   counter.textContent = warn ? '!' : n > 99 ? '99+' : n ? String(n) : '';
   badge.dataset.warn = String(!!warn);
-  badge.setAttribute('aria-busy', String(!!busy));
+  badge.setAttribute('aria-busy', String(!!busy||schedule.analyzing()));
   badge.title = 'Orbit · 미수집 ' + n + '개' + (opts.auto ? ' / 기준 ' + opts.step + '개' : '') + (warn ? ' · 확인 필요' : '') + ' · ' + (busy || '클릭 수집 · 길게 누르거나 우클릭 관리');
   badge.setAttribute('aria-label',badge.title);
-  if (dlg.open && !['편집', '설정'].includes(tab) && !(dlg.contains?.(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName))) render();
+  dock(); head();
+  if (dlg.open && !['편집', '설정', '일정'].includes(tab) && !(dlg.contains?.(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName))) render();
 }
+
+/** 지금 하는 일과 마지막 결과. 창 머리말과 입력창 위 요약이 함께 쓴다. */
+const working=()=>[busy&&'📥 '+busy,schedule.analyzing()&&'🔎 일정 분석 중'].filter(Boolean).join(' · ');
+const bar=document.createElement('div');bar.id='orbitBar';
+function dock(){
+  const parent=$('#form_sheld')||$('#send_form')?.parentElement;
+  if(!id()||opts.hideBar||!parent?.prepend){bar.remove?.();return}
+  if(bar.parentElement!==parent)parent.prepend(bar);
+  const plan=schedule.info(),state=db(),wait=pending().length,held=state.held?.length||0,rp=latest(ctx().chat),now=working();
+  // Game Manager 요약과 함께 있으면 처음에는 접어 둔다.
+  const folded=opts.barFolded??!!$('#gmBar'),focused=bar.contains(document.activeElement)?document.activeElement.className:'';
+  const clash=checks.some(k=>k.conflicts?.length&&!k.closed);
+  const hint=now?now+'…':clash?'⚠️ 설정과 충돌하는 답변이 있어요':plan.hint||(held?'📬 검토할 기억 '+held+'건':'');
+  const cells=plan.name?[[plan.count+'개','해당 일정'],[plan.next,'오늘 다음 일정'],[state.facts.length+'개',wait?'기억 · 미수집 '+wait:'기억']]
+    :[[state.facts.length+'개','기억'],[wait+'개','미수집 메시지'],[held+'건','검토 대기']];
+  bar.replaceChildren();bar.dataset.busy=String(!!now);
+  const main=elm(bar,'button','',{type:'button',className:'ob-open',onclick:()=>open(busy||clash&&!now?(busy?'수집':'검사'):plan.name||schedule.analyzing()?'일정':'기억')});
+  main.setAttribute('aria-label','Orbit 열기');
+  const line=elm(main,'span','',{className:'ob-line'});
+  elm(line,'strong','🪐 '+(state.worldName||plan.name||'Orbit'));
+  elm(line,'span','🕒 '+(plan.date||(rp?[rp.date,rp.time].filter(Boolean).join(' '):'날짜 미확인')));
+  if(folded&&hint)elm(line,'span',now?'⏳':hint.split(' ')[0]);
+  if(!folded){
+    const grid=elm(main,'span','',{className:'ob-stats'});
+    for(const [v,k] of cells){const c=elm(grid,'span');elm(c,'b',v);elm(c,'small',k)}
+    if(hint)elm(main,'span',hint,{className:'ob-hint'});
+  }
+  const fold=elm(bar,'button','',{type:'button',className:'ob-fold',onclick:()=>{opts.barFolded=!folded;saveOpts();dock()}});
+  fold.setAttribute('aria-expanded',String(!folded));fold.setAttribute('aria-label',folded?'Orbit 요약 펼치기':'Orbit 요약 접기');
+  if(focused)bar.querySelector('.'+focused)?.focus({preventScroll:true});
+}
+schedule.hooks.change=()=>{badge.setAttribute('aria-busy',String(!!busy||schedule.analyzing()));dock();head()};
+schedule.hooks.error=e=>{status=e.message||String(e);toastr.error(status,'Orbit');head()};
 
 /* ───────── 비용 기록 · 채팅별, 추정치 ───────── */
 
@@ -832,7 +881,7 @@ function groups(list,rows,chat,tl){
 
 const views = {
   세계:world,
-  일정(){schedule.show()},
+  일정(p){p.hidden=true;schedule.mount(dlg)},
   기억(p) {
     const rp=latest(ctx().chat);
     elm(p,'div',rp?['RP · '+rp.date,rp.time,rp.loc,'#'+rp.id].filter(Boolean).join(' · '):'RP 날짜 미확인',{className:'rp-scene'});
@@ -1173,7 +1222,7 @@ const views = {
     pick(elm(panel,'section'), '수집용 연결 프로필', 'profile', profiles);
     elm(panel, 'small', '선택한 모델에 수집할 원문과 관련 기억을 보냅니다.');
 
-    rows([['hideBadge','입력창 Orbit 버튼 숨기기'],['deleteWithSource','원본 메시지 삭제 시 수집 기억도 삭제'],['auto', '자동 수집'], ['skip', '시간 스킵이 보이면 바로 수집'], ['step', '한 번에 수집할 메시지', 1, 100], ['reply', '수집 응답 한도 토큰', 500, 16000], ['reference', '수집할 때 캐릭터 설명·페르소나 함께 전송']]);
+    rows([['hideBadge','입력창 Orbit 버튼 숨기기'],['hideBar','입력창 위 요약 숨기기'],['deleteWithSource','원본 메시지 삭제 시 수집 기억도 삭제'],['auto', '자동 수집'], ['skip', '시간 스킵이 보이면 바로 수집'], ['step', '한 번에 수집할 메시지', 1, 100], ['reply', '수집 응답 한도 토큰', 500, 16000], ['reference', '수집할 때 캐릭터 설명·페르소나 함께 전송']]);
     card('기억 주입');
     rows([['selectSource','AI 원문 선별 · 보충 기억만']]);
     elm(panel,'small','후보가 있으면 생성 전 수집 프로필에 최근 장면과 최대 12건의 기억·근거 일부를 전송합니다. NPC 제약과 고정 기억은 선별 대상에서 제외합니다.');
@@ -1187,19 +1236,36 @@ const views = {
     elm(panel,'small','다른 도구나 사용자가 숨긴 일반 원문도 수집 모델에 전송될 수 있어요. 숨김 상태는 변경하지 않습니다. 중요 사건은 고용·관계·거주·인지 등 설정 변화 중심으로 수집합니다.');
   },
 };
+const ICONS={세계:'🌍',일정:'📅',기억:'🧠',관계:'👥',수집:'📥',주입:'💬',검사:'🔎',설정:'⚙️'};
+/** 창 위쪽: 지금 하는 일을 어느 탭에서든 보여 준다. 탭 내용은 다시 그리지 않는다. */
+let top;
+function head(){
+  if(!top||!dlg.open)return;
+  top.replaceChildren();
+  const wait=pending().length,plan=schedule.info(),now=working();
+  const acts=elm(top,'div','',{className:'as-acts'});
+  if(busy)btn(acts,'⏹️ 수집 멈추기',stop);
+  else btn(acts,'📥 기억 수집'+(wait?' '+wait:''),()=>collect());
+  btn(acts,schedule.analyzing()?'⏳ 일정 분석 중':'🔎 일정 분석'+(plan.pending?' '+plan.pending:''),()=>{schedule.go('find');open('일정')});
+  if(now||status)elm(top,'small',now?now+'…':status,{className:'notice'+(now?' busy':'')}).setAttribute('role','status');
+}
 function render() {
-  dlg.dataset.page=tab; dlg.replaceChildren(); const nav = elm(dlg, 'section'); nav.className = 'nav';
-  const brand=elm(nav,'b','Orbit');
-  elm(brand,'span',db().worldName||'현재 채팅');
-  elm(brand,'small','기억 '+db().facts.length+'개');
-  for (const t of Object.keys(views)) btn(nav, t, async () => { if(t==='일정'){if(writing||busy)throw Error('저장이 끝나면 다시 열어 주세요.');schedule.show();return} tab = t; dlg.scrollTop=0; if (t === '주입') await inject(); render(); }, tab === t);
-  btn(nav, '✕', () => dlg.close());
-  const titles={세계:'세계선과 기본 설정',기억:'기억 보관함',관계:'인물과 장소',수집:'기억 수집',주입:'주입 미리보기',검사:'답변 검사',설정:'확장 설정'};
-  elm(dlg,'strong',titles[tab],{className:'page-title'});
-  if(busy||status)elm(dlg,'small',busy?busy+'…':status,{className:'notice'});
+  dlg.dataset.page=tab; dlg.replaceChildren();
+  const brand=elm(dlg,'header');
+  elm(brand,'h2','🪐 Orbit');
+  elm(brand,'span',(db().worldName||'현재 채팅')+' · 기억 '+db().facts.length+'개',{className:'as-pill'});
+  const shut=btn(brand,'✕',()=>dlg.close());shut.className='close';shut.setAttribute('aria-label','닫기');
+  top=elm(dlg,'div','',{className:'as-top'});head();
+  const nav=elm(dlg,'nav','',{className:'nav'});nav.setAttribute('aria-label','Orbit 화면');
+  for (const t of Object.keys(views)) {
+    const b=btn(nav,t,async()=>{tab=t;dlg.scrollTop=0;if(t==='주입')await inject();render()},tab===t);
+    b.dataset.icon=ICONS[t];if(tab===t)b.setAttribute('aria-current','page');
+  }
+  const titles={세계:'🌍 세계선과 기본 설정',기억:'🧠 기억 보관함',관계:'👥 인물과 장소',수집:'📥 기억 수집',주입:'💬 주입 미리보기',검사:'🔎 답변 검사',설정:'⚙️ 확장 설정'};
+  if(titles[tab])elm(dlg,'h2',titles[tab],{className:'page-title'});
   views[tab](elm(dlg,'section','',{className:'page-tools'}));
 }
-dlg.onclose = () => { viewer?.close(); migration?.close(); picker?.close(); if (tab === '편집') tab = '기억'; };
+dlg.onclose = () => { back?.focus?.({preventScroll:true});back=null; viewer?.close(); migration?.close(); picker?.close(); if (tab === '편집') tab = '기억'; };
 
 /* ───────── SillyTavern 이벤트 ───────── */
 

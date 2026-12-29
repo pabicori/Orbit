@@ -8,10 +8,10 @@ const DATE='(?:'+WEEK+'[,\\s]*)?(?:(\\d{4})\\s*(?:[./-]|년)\\s*(\\d\\d?)\\s*(?:
 const TIME='(?:(오전|오후)\\s*)?(\\d\\d?)(?::([0-5]\\d)(?::[0-5]\\d)?|\\s*시(?!간)(?:\\s*([0-5]?\\d)\\s*분)?)(?!\\d)(?:\\s*([ap])\\.?m\\b\\.?)?'
 // 날짜 바로 뒤의 요일과 시각
 const TAIL='\\.?\\s*(?:[(\\[]\\s*(?:'+WEEK+'|[월화수목금토일])\\s*[)\\]]|'+WEEK+')?'
-const INLINE=TAIL+'[\\s,|·•/@-]*'+TIME
+const INLINE=TAIL+'[\\s,|·•/@\\-\\p{Extended_Pictographic}\\uFE0F]*'+TIME
 const LABEL=new RegExp('(?<![a-z])(?:Date|날짜|일자|일시)(?:\\s*[/&·]\\s*(?:Time|시간|시각))?'+DECO+'[:：]'+DECO+DATE,'gi')
 const CLOCK=new RegExp('(?<![a-z])(?:Time|시간|시각)'+DECO+'[:：]'+DECO+TIME,'i')
-const AFTER=new RegExp('^'+INLINE,'i')
+const AFTER=new RegExp('^'+INLINE,'iu')
 // 라벨이 없는 날짜는 첫 줄이 머리글 형태일 때만 인정한다. 본문 속 날짜는 과거 회상일 수 있다.
 const HEADER=new RegExp('^[^\\p{L}\\p{N}]*'+DATE+'(?=(?:'+INLINE+'|'+TAIL+')\\s*(?:$|[|\\]·•/】」)*_~`]))','iu')
 

@@ -1,4 +1,5 @@
-import {findDate} from './time.js?v=0808';
+import {findDate} from './time.js?v=0902';
+import {stamp as readClock} from './engine.js?v=0902';
 
 export const instructions = [
  'latestScene은 채팅 최신 시점 참고용이다. 과거 메시지에 소급하지 말고 각 메시지의 scene과 date를 기준으로 내일·모레·다음 주를 절대 날짜로 기록한다. previousScene과 장소와 시간 변화를 비교하되 등장하지 않은 사람의 위치를 추정하지 않는다.',
@@ -10,11 +11,16 @@ export function readScene(m,id){
  if(!m?.mes || (m.is_system&&!m.extra?.asIsHidden))return;
  const raw=String(m.mes).split(/<scene_info\b[^>]*>/i).at(-1);
  const header=raw.split(/<\/small>|<\/scene_info>/i)[0].replace(/<[^>]*>/g,' ');
- const date=findDate(header);
- if(!date?.y)return;
- const d=new Date(Date.UTC(date.y,date.mo-1,date.d));
- if(d.getUTCDate()!==date.d)return;
- return {id,date:iso(d),time:header.match(/(?:Time|시간)\s*[:：]\s*(\d{1,2}:\d\d)/i)?.[1],
+ // 일정과 같은 시계를 쓴다. 9:30 PM을 9:30으로 기록하지 않도록 시각은 일정 쪽 판독을 먼저 따른다.
+ const found=findDate(header),clock=readClock(header);
+ let date;
+ if(found?.y){
+  const d=new Date(Date.UTC(found.y,found.mo-1,found.d));
+  if(d.getUTCDate()===found.d)date=iso(d);
+ }
+ date??=clock?.date;
+ if(!date)return;
+ return {id,date,time:clock?.date===date&&clock.t||header.match(/(?:Time|시간)\s*[:：]\s*(\d{1,2}:\d\d)(?!\s*[ap]\.?m)/i)?.[1],
    loc:header.match(/(?:^|[|\n])\s*(?:Loc(?:ation)?|장소)\s*[:：]\s*([^|\n]+)/i)?.[1].trim().slice(0,160)};
 }
 export function latest(chat,i=chat.length-1){
