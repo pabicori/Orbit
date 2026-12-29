@@ -1,1 +1,12 @@
-{"display_name":"RP Schedule Engine","loading_order":80,"requires":[],"optional":[],"js":"index.js","css":"style.css","author":"Astra","version":"0.3.0","generate_interceptor":"rpScheduleBefore"}
+{
+  "display_name": "Orbit",
+  "loading_order": 60,
+  "js": "index.js",
+  "css": "style.css",
+  "author": "As Is & Astra",
+  "version": "0.9.0-preview.1",
+  "minimum_client_version": "1.13.0",
+  "auto_update": false,
+  "requires": [],
+  "optional": []
+}

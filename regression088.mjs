@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {fresh,stamp,build} from './core.js';
+import {forkWorld,restoreBranch} from './branch.js';
+const old=[{mes:'Zane은 대학생이다.'}],chat=[{mes:'Zane은 어디야?'}];
+const base={...fresh(),facts:[{who:'Zane',text:'대학생',role:'직업',type:'인물',key:'Zane 직업',links:[],source:0,proof:stamp(old[0]),lock:true}],dictionary:[['제인','Zane']],revisions:[{field:'description',original:'student',revised:'graduate'}],held:[{entry:{text:'미확인'}}],secrecy:{enabled:false},autoAge:false};
+const prev={...fresh(),worldName:'다른 방',facts:[{key:'원래',text:'기존',links:[],type:'설정',role:'기타'}]};
+const fork=forkWorld(base,old,prev,chat,{key:'other',name:'대학생'});
+assert.equal(fork.facts[0].source,undefined);assert.equal(fork.facts[0].proof,undefined);assert.equal(fork.held,undefined);
+assert.equal(fork.autoAge,false);assert.deepEqual(fork.revisions,base.revisions);
+assert.match((await build(fork,'제인',500,t=>t.length,chat)).prompt,/대학생/);
+fork.facts[0].text='졸업';assert.equal(base.facts[0].text,'대학생');
+const restored=restoreBranch(fork,chat);
+assert.equal(restored.facts[0].text,'기존');
+assert.equal(restoreBranch(restored,chat).facts[0].text,'졸업');
+assert.equal(restored.forkBackup.forkBackup,undefined);
