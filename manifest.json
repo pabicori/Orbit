@@ -1,0 +1,1 @@
+{"display_name":"RP Schedule Engine","loading_order":80,"requires":[],"optional":[],"js":"index.js","css":"style.css","author":"Astra","version":"0.3.0","generate_interceptor":"rpScheduleBefore"}
