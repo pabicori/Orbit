@@ -273,15 +273,46 @@ Element.prototype.querySelector=()=>null;
 Element.prototype.addEventListener=()=>{};
 Element.prototype.replaceChildren=function(...nodes){this.children=nodes};
 Element.prototype.all=function(){return this.children.flatMap(e=>e instanceof Element?[e,...e.all()]:[])};
-const schedule=await import('./schedule.js?v=0902');
+const schedule=await import('./schedule.js?v=0904');
 await click('Orbit · 기억과 일정');await click('일정');
 assert.ok(dlg.open);
 const panel=dlg.children.at(-1);
 panel.isConnected=true;schedule.event('MESSAGE_RECEIVED');
-for(const t of ['list','find','log','set','now'])panel.all().find(e=>e.dataset.k==='tab|'+t).onclick();
+for(const t of ['list','life','find','log','set','now'])panel.all().find(e=>e.dataset.k==='tab|'+t).onclick();
 assert.equal(schedule.info().count,1);
+ctx.name2='Emily';ctx.characters=[{name:'Emily',description:'works in a bakery'}]
+ctx.POPUP_TYPE={CONFIRM:1};ctx.POPUP_RESULT={AFFIRMATIVE:1};ctx.callGenericPopup=async()=>1
+ctx.generateRaw=async({prompt})=>{assert.match(prompt,/bakery/);return JSON.stringify({sleepStart:'00:00',sleepEnd:'08:00',schedule:[{days:[5],start:'09:00',end:'17:00',availability:'busy',activity:'제빵'}]})}
+panel.all().find(e=>e.dataset.k==='tab|life').onclick()
+const tap=async label=>{const el=panel.all().find(e=>e.tag==='button'&&e.children.includes(label));assert.ok(el,label+' '+errors.at(-1));await el.onclick()}
+await tap('Emily');await tap('AI로 시간표 만들기')
+assert.equal(ctx.chatMetadata.orbitLife,undefined)
+await tap('시간표 저장')
+assert.match(schedule.preview([{mes:'Date: 2026-12-25 | Time: 10:00'}]),/제빵/)
+await tap('끄기')
+assert.doesNotMatch(schedule.preview([{mes:'Date: 2026-12-25 | Time: 10:00'}]),/제빵/)
+
 ctx.chatMetadata={};handlers.CHAT_CHANGED();
 assert.equal(ctx.prompts.rp_schedule_v1,'');
 assert.ok(!dlg.open);
 console.log('Orbit 일정 화면·주입·재생성·분기·복원 OK');
-process.exit(0);
+const lore={entries:{7:{uid:7,comment:'입학',content:'2016년 민지가 입학했다.'},8:{uid:8,disable:true,content:'비활성'}}}
+ctx.getWorldInfoNames=()=>['학교']
+ctx.loadWorldInfo=async()=>structuredClone(lore)
+model(async (profile,messages)=>{
+ const input=JSON.parse(messages[1].content)
+ assert.equal(input.length,1)
+ return {content:JSON.stringify({items:[{id:0,kind:'과거 사건',title:'입학',people:['민지'],quote:input[0].content,text:'민지가 입학했다.',date:'2016'}]})}
+})
+await click('Orbit · 기억과 일정');await click('가져오기');await click('전체 선택')
+await click('선택한 로어북 읽기');await click('AI로 과거 기억 추출')
+assert.equal(ctx.chatMetadata.asIsNext?.facts?.length||0,0)
+assert.ok(dlg.all().some(e=>e.textContent==='중복 제외 선택'),errors.at(-1))
+await click('중복 제외 선택');await click('선택한 기억 저장')
+assert.equal(ctx.chatMetadata.asIsNext?.facts[0]?.history?.uid,'7',errors.at(-1))
+await click('연대기')
+assert.ok(dlg.all().some(e=>e.textContent==='2016'))
+await click('수집');await click('가져오기 취소')
+assert.equal(ctx.chatMetadata.asIsNext.facts.length,0)
+console.log('로어북 추출, 승인, 연대기, 취소 OK')
+process.exit(0)

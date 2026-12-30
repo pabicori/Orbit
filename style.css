@@ -264,3 +264,17 @@ button#asis-badge[hidden]{display:none!important}
 #asis :is(input:not([type=checkbox]),textarea),#asis-transfer input[type=search],#asis-choices input{font-size:16px}
 }
 @media(prefers-reduced-motion:reduce){:is(#asis,#orbitBar) *{transition:none!important}}
+#asis .rps-nav{grid-template-columns:repeat(6,minmax(0,1fr))}
+#asis .life-week,#asis .life-times{display:grid;gap:4px;grid-template-columns:repeat(2,minmax(0,1fr));margin:8px 0}
+#asis .life-week{grid-template-columns:repeat(7,minmax(0,1fr))}
+#asis .life-week button{padding:3px}
+@media(max-width:520px){#asis .rps-nav{grid-template-columns:repeat(3,minmax(0,1fr))}}
+#asis .nav{grid-template-columns:repeat(5,minmax(0,1fr))}
+@media(max-width:850px){#asis .nav{grid-template-columns:repeat(5,minmax(0,1fr))}#asis .nav button{flex-direction:column;gap:2px;font-size:13px}}
+#asis .ob-history{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;overflow-wrap:anywhere}
+#asis .ob-history :is(article,details){min-width:0}
+#asis .ob-history .ob-roll{max-height:32vh;overflow:auto;overscroll-behavior:contain}
+#asis .ob-history .ob-tick{display:flex;align-items:center;gap:9px;min-height:40px;cursor:pointer}
+#asis .ob-history .ob-tick input{width:18px;height:18px;flex:none}
+#asis .ob-history article>label:not(.ob-tick){display:grid;gap:4px;margin:7px 0;font-size:13px;color:var(--quiet)}
+#asis .ob-history pre{white-space:pre-wrap;max-height:240px;overflow:auto}

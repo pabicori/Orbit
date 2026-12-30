@@ -1,5 +1,5 @@
-import {fresh,clock,resolve,status,stamp,refreshStale,reindex} from './core.js?v=0902';
-import {latest} from './scene.js?v=0902';
+import {fresh,clock,resolve,status,stamp,refreshStale,reindex} from './core.js?v=0904';
+import {latest} from './scene.js?v=0904';
 
 function snapshot(state){
  const {forkBackup,undo,...live}=state;

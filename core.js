@@ -1,9 +1,9 @@
-import {hasRelationCue,pair,relationLike,verifyRelation} from './relation.js?v=0902';
-import {profileRoles,jobRoles,caution,former,prioritize} from './npc.js?v=0902';
-import {decision,readable,importance} from "./policy.js?v=0902";
-import {splitPlans,absolute,latest,matchesQuote} from './scene.js?v=0902';
-import { canonical, closed, phases, tracked } from './lifecycle.js?v=0902';
-import { timeline, describeDays, findSkip, skipBlocked } from './time.js?v=0902';
+import {hasRelationCue,pair,relationLike,verifyRelation} from './relation.js?v=0904';
+import {profileRoles,jobRoles,caution,former,prioritize} from './npc.js?v=0904';
+import {decision,readable,importance} from "./policy.js?v=0904";
+import {splitPlans,absolute,latest,matchesQuote} from './scene.js?v=0904';
+import { canonical, closed, phases, tracked } from './lifecycle.js?v=0904';
+import { timeline, describeDays, findSkip, skipBlocked } from './time.js?v=0904';
 export { timeline, describeDays };
 
 export const types = ['현재', '부재', '인물', '장소', '설정', '인지', '일정', '사건'];
@@ -209,7 +209,7 @@ function clean(f) {
   if (Number.isFinite(f.due) && f.due >= 0) entry.due = f.due;
   return entry;
 }
-const version = f => ({ forkAge:f.forkAge,forkUncertain:f.forkUncertain,evidence:f.evidence, impact:f.impact, phase:f.phase, role:f.role, who:f.who, text: f.text, type: f.type, place: f.place, links: f.links, source: f.source, proof: f.proof, at: f.at, atProof: f.atProof, due: f.due, origin: f.origin });
+const version = f => ({history:f.history, forkAge:f.forkAge,forkUncertain:f.forkUncertain,evidence:f.evidence, impact:f.impact, phase:f.phase, role:f.role, who:f.who, text: f.text, type: f.type, place: f.place, links: f.links, source: f.source, proof: f.proof, at: f.at, atProof: f.atProof, due: f.due, origin: f.origin });
 function write(db, old, entry) {
   if (!old) { db.facts.push(entry); return; }
   const keep = { key: old.key };
@@ -430,7 +430,8 @@ export function lineOf(f, state) {
   const parts = [f.who, f.role === '기타' ? '' : f.role, f.place].filter(Boolean);
   const label = parts.length ? parts.filter((p, i) => i < 1 || !norm(f.text).includes(norm(p))).join(' · ') : f.key;
   const note = state?.state === 'unsure' && state.days===0 ? ' (이전 장면 · 현재 미확인)' : state?.state === 'unsure' ? ' (' + describeDays(state.days) + ' 전 확인 · 현재 미확인)' : '';
-  return (closed(f) ? '[과거 · '+f.phase+'] ' : f.phase && state?.state!=='unsure' ? '['+f.phase+'] ' : '') + label + ' — ' + f.text + note;
+  const timing=f.history?'['+[f.history.kind,f.history.date,f.history.when].filter(Boolean).join(' · ')+'] ':'';
+  return timing+(closed(f) ? '[과거 · '+f.phase+'] ' : f.phase && state?.state!=='unsure' ? '['+f.phase+'] ' : '') + label + ' — ' + f.text + note;
 }
 // 가장 최근에 완료한 이동만 채택. 질문·미래·부정·인용에는 장소를 강제하지 않는다.
 function movement(rows, raw, map) {
@@ -727,6 +728,7 @@ export function importData(db, data, chat) {
   next.dictionary=[...names];
   for (const f of data.facts) {
     const entry = clean(f);
+    if(entry&&field(f.history?.quote))entry.history=Object.fromEntries(['kind','book','uid','title','date','when','quote'].map(k=>[k,field(f.history[k])]));
     if(entry) canonical(entry,next.dictionary);
     if (!entry || locate(next, entry)) { skipped++; continue; }
     if (['card','lore'].includes(f.origin)) entry.origin = f.origin;

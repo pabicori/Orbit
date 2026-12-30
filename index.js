@@ -1,18 +1,19 @@
-import * as schedule from './schedule.js?v=0902';
-import {forkWorld,restoreBranch} from './branch.js?v=0902';
-import {pair} from './relation.js?v=0902';
-import {selectPrompt,profileRoles} from './npc.js?v=0902';
-import {payload,COLLECT,CARD,REVIEW} from './collection.js?v=0902';
-import {persist} from './storage.js?v=0902';
-import {readable,copyLegacy,fromCompanion} from "./policy.js?v=0902";
-import {latest} from './scene.js?v=0902';
-import * as sheet from './sheet.js?v=0902';
-import * as charm from './charm.js?v=0902';
-import {closed,tracked,phases,rename} from './lifecycle.js?v=0902';
-import * as jev from './jev.js?v=0902';
-import * as core from './core.js?v=0902';
-import { JUDGE, retryHint } from './prompts.js?v=0902';
-import { embedSource, syncIndex, searchIndex, dropIndex } from './search.js?v=0902';
+import * as archive from './history.js?v=0904';
+import * as schedule from './schedule.js?v=0904';
+import {forkWorld,restoreBranch} from './branch.js?v=0904';
+import {pair} from './relation.js?v=0904';
+import {selectPrompt,profileRoles} from './npc.js?v=0904';
+import {payload,COLLECT,CARD,REVIEW} from './collection.js?v=0904';
+import {persist} from './storage.js?v=0904';
+import {readable,copyLegacy,fromCompanion} from "./policy.js?v=0904";
+import {latest} from './scene.js?v=0904';
+import * as sheet from './sheet.js?v=0904';
+import * as charm from './charm.js?v=0904';
+import {closed,tracked,phases,rename} from './lifecycle.js?v=0904';
+import * as jev from './jev.js?v=0904';
+import * as core from './core.js?v=0904';
+import { JUDGE, retryHint } from './prompts.js?v=0904';
+import { embedSource, syncIndex, searchIndex, dropIndex } from './search.js?v=0904';
 
 const { roles, types, slot, invalid, fresh, stamp, status: stateOf, describeDays } = core;
 const ctx = () => SillyTavern.getContext(), c = ctx();
@@ -236,6 +237,7 @@ function dock(){
   fold.setAttribute('aria-expanded',String(!folded));fold.setAttribute('aria-label',folded?'Orbit 요약 펼치기':'Orbit 요약 접기');
   if(focused)bar.querySelector('.'+focused)?.focus({preventScroll:true});
 }
+schedule.hooks.cards=cards;
 schedule.hooks.change=()=>{badge.setAttribute('aria-busy',String(!!busy||schedule.analyzing()));dock();head()};
 schedule.hooks.error=e=>{status=e.message||String(e);toastr.error(status,'Orbit');head()};
 
@@ -250,10 +252,10 @@ async function spend(kind, input, output = '') {
   u.calls++; u.input += a; u.output += b;
 }
 async function ask(kind, profile, system, input, max, signal) {
-  const x = ctx(), body = JSON.stringify(input);
+  const x = ctx(), requestMeta=x.chatMetadata, body = JSON.stringify(input);
   const res = await x.ConnectionManagerRequestService.sendRequest(profile, [{ role: 'system', content: system }, { role: 'user', content: body }], max, { signal });
   const text = res?.content ?? res;
-  if (id()) spend(kind, system + body, String(text ?? '')).catch(() => {});
+  if (id()&&requestMeta===ctx().chatMetadata) spend(kind, system + body, String(text ?? '')).catch(() => {});
   return text;
 }
 
@@ -496,7 +498,7 @@ async function regenerate(entry) {
 /* ───────── 화면 ───────── */
 
 function editor(old) {
-  const back=tab==='관계'?'관계':'기억';
+  const back=['관계','연대기'].includes(tab)?tab:'기억';
   check(); tab = '편집'; dlg.dataset.page=tab;dlg.scrollTop=0; dlg.replaceChildren(); const key = id(), was = ctx().chatMetadata.asIsNext;
   elm(dlg, 'b', old ? '기억 수정' : '기억 추가');
   const row = elm(dlg, 'section');
@@ -509,6 +511,8 @@ function editor(old) {
   const body = labeled('내용', l => elm(l, 'textarea', '', { rows: 4, placeholder: '확정된 사실', value: old?.text || '' }));
   const links = labeled('연결어 · 쉼표로 구분', l => elm(l, 'input', '', { placeholder: '인물, 장소, 별칭', value: old?.links.join(', ') || '' }));
   if(old?.role==='관계')elm(row,'small','인물에는 한 명, 연결어에는 상대방 이름을 넣으세요. 관계 내용은 아래 저장 버튼으로 확정됩니다.');
+  const period=old?.history&&labeled('시기',l=>elm(l,'input','',{value:old.history.when||''}));
+  const absoluteDate=old?.history&&labeled('날짜 · YYYY-MM-DD 또는 연월·연도',l=>elm(l,'input','',{value:old.history.date||''}));
   const phase=labeled('일정·상태',l=>select(l,[['','상태 없음'],...phases.map(k=>[k,k])],old?.phase||''));
   const due = labeled('기간 · 지금부터 며칠 (부재·일정, 비워도 됨)', l => elm(l, 'input', '', { type: 'number', min: 0, value: old?.due ?? '' }));
   elm(dlg, 'small', '직접 수정하면 자동 변경을 잠급니다. 별칭 항목은 장소 또는 인물에 대표명을, 연결어에 별칭을 넣으세요.');
@@ -523,6 +527,11 @@ function editor(old) {
       d.facts = d.facts.filter(f => f.key !== old?.key); for (const x of [k, sk].filter(Boolean)) core.unblock(d, x);
       const at = chat.length - 1;
       const next = { ...identity, key: k, text: body.value.trim(), type: type.value, links: links.value.split(',').map(x => x.trim()).filter(Boolean), pin: !!old?.pin, lock: true, at, atProof: at >= 0 ? stamp(chat[at]) : undefined };
+      if(old?.history){
+        const date=absoluteDate.value.trim();
+        if(date&&!archive.validDate(date))throw Error('날짜 형식을 확인하세요.');
+        next.history={...old.history,date,when:period.value.trim()};next.origin='lore'
+      }
       if(phase.value){
         next.phase=phase.value;
         if(closed(next)){next.type='사건';next.role='기타';}
@@ -542,6 +551,7 @@ function editor(old) {
   btn(p, '취소', () => { tab = back; render(); });
 }
 function source(a, f) {
+  if(f.history){evidence(a,f.history);return}
   const chat = ctx().chat, real = core.resolve(f, chat);
   if (f.origin === 'card') { elm(a, 'small', '캐릭터·페르소나에서 분석'); return; }
   if (f.source == null) return;
@@ -560,7 +570,7 @@ function factCard(parent, f, tl) {
   elm(a,'b',live.role==='현 위치'&&st.state==='unsure'?f.key.replace(/현재 위치|현 위치/,'지난 위치'):f.key);
   if(tracked(live)) elm(a,'span',st.state==='unsure'?'시점 미확인':live.phase||(live.type==='부재'?'부재':'예정'),{className:'phase'});
   if (tracked(live)&&!closed(live)) btn(a,'상태 변경',()=>editor(f));
-  elm(a, 'small', [f.type, f.origin === 'card' ? '카드' : f.origin==='branch'?'분기에서 가져옴':f.source == null ? '직접 입력' : '#' + f.source, st.state === 'ok' ? '' : st.note, st.days ? describeDays(st.days) + ' 전' : '', Number.isFinite(f.due) ? '기간 ' + f.due + '일' : ''].filter(Boolean).join(' · '));
+  elm(a, 'small', [f.type, f.origin === 'card' ? '카드' : f.origin==='branch'?'분기에서 가져옴':f.history ? [f.history.kind,f.history.date,f.history.when].filter(Boolean).join(' · ') : f.origin==='lore'?'로어북':f.source == null ? '직접 입력' : '#' + f.source, st.state === 'ok' ? '' : st.note, st.days ? describeDays(st.days) + ' 전' : '', Number.isFinite(f.due) ? '기간 ' + f.due + '일' : ''].filter(Boolean).join(' · '));
   elm(a, 'div', (core.resolve(f, chat) || f).text); source(a, f);
   if (f.links.length) elm(a, 'small', f.links.join(' · ')); const actions=elm(a,'div','',{className:'fact-actions'});
   for (const [k, t] of [['pin', '고정'], ['lock', '잠금']]) btn(actions, t, () => edit(d => { d.facts.find(x => x.key === f.key)[k] = !f[k]; }), f[k]);
@@ -626,7 +636,7 @@ async function loadBranch(w,avatar,restore=false){
   if(plan)next.forkBackup.orbitSchedule=structuredClone(plan.before||{marks:[]});
   if(!restore&&(plan||prior&&Object.keys(prior).length)&& !confirm((plan?'일정 세계관도 연결하며 일치하는 대화 구간의 기록만 가져옵니다. ':'')+w.name+'의 확정 기억 '+next.facts.length+'개와 설정을 이 채팅에 적용할까요? 현재 기억과 설정은 교체되며 직전 상태 한 개만 복원할 수 있어요. 원본 채팅은 그대로 유지됩니다.'))return;
   if(!valid()||!await save(next,plan))throw Error('채팅 변경으로 적용을 확인하지 못했어요.');
-  records=[];checks=[];retried='';put('as_is_next_fix','');expanded.clear();
+  loreSessions.delete(meta);records=[];checks=[];retried='';put('as_is_next_fix','');expanded.clear();
   query=filter=only=relQuery='';relMode='전체';shown=60;
   status=(restore?'이전 상태 복원':w.name+' 분기 적용')+' · 기억 '+next.facts.length+'개';
   tab='기억';dlg.scrollTop=0;toastr.success(status,'Orbit');
@@ -740,6 +750,7 @@ function world(p){
  });
  if(rule.enabled)btn(buttons,'끄기',()=>edit(d=>{d.secrecy.enabled=false}));
  elm(dlg,'b','로어북 → 세계 설정');
+ btn(dlg,'AI로 과거 기억 가져오기',()=>open('가져오기'));
  const books=x.getWorldInfoNames?.()||[];
  const row=elm(dlg,'section');
  const book=select(row,[['','로어북 선택'],...books.map(b=>[b,b])],'');
@@ -879,9 +890,185 @@ function groups(list,rows,chat,tl){
  }
 }
 
+const loreSessions=new WeakMap()
+function evidence(parent,h){
+ const det=elm(parent,'details')
+ elm(det,'summary',[h.kind,h.book,'#'+h.uid,h.title].filter(Boolean).join(' · '))
+ elm(det,'pre',h.quote)
+}
+function historyImport(p){
+ const x=ctx(),meta=x.chatMetadata,key=id()
+ if(!key||!meta)return elm(p,'small','채팅을 먼저 열어주세요.')
+ if(!loreSessions.has(meta))loreSessions.set(meta,{books:new Set(),entries:[],rows:[],note:'',filter:''})
+ const s=loreSessions.get(meta),books=x.getWorldInfoNames?.()||[]
+ const here=()=>key===id()&&ctx().chatMetadata===meta&&loreSessions.get(meta)===s
+ const guard=()=>{if(!here())throw Error('채팅이 바뀌어 작업을 취소했어요.');check()}
+ const redraw=()=>{if(here()&&tab==='가져오기'&&dlg.open)render()}
+ const box=elm(dlg,'div','',{className:'ob-history'})
+ p.hidden=true
+ elm(box,'small','현재 채팅에만 저장합니다. 로어북 원본은 유지되며 발동 조건은 이어지지 않아요. 비밀과 인물별 인지 범위를 검토하세요.')
+ const control=elm(box,'details','',{open:!s.entries.length&&!s.rows.length})
+ elm(control,'summary','자료 선택 · 로어북 '+s.books.size+'개')
+ const tick=(parent,text,on,set)=>{
+  const l=elm(parent,'label','',{className:'ob-tick'})
+  const e=elm(l,'input','',{type:'checkbox',checked:on})
+  e.onchange=()=>set(e.checked);elm(l,'span',text);return e
+ }
+ const all=elm(control,'section')
+ const bookList=elm(control,'div','',{className:'ob-roll'})
+ const drawBooks=()=>{
+  control.children[0].textContent='자료 선택 · 로어북 '+s.books.size+'개'
+  bookList.replaceChildren()
+  for(const name of books)tick(bookList,name,s.books.has(name),v=>{if(v)s.books.add(name);else s.books.delete(name);control.children[0].textContent='자료 선택 · 로어북 '+s.books.size+'개'})
+ }
+ btn(all,'전체 선택',()=>{s.books=new Set(books);drawBooks()})
+ btn(all,'선택 해제',()=>{s.books.clear();drawBooks()})
+ drawBooks()
+ btn(control,'선택한 로어북 읽기',async()=>{
+  guard()
+  const selected=[...s.books]
+  if(!selected.length)throw Error('로어북을 선택하세요.')
+  const result=[]
+  busy='로어북 읽는 중';refresh()
+  try{
+   for(const book of selected){
+    const data=await x.loadWorldInfo(book)
+    if(!here())return
+    if(!data?.entries)throw Error(book+' 읽기 실패')
+    for(const [k,e] of Object.entries(data.entries)){
+     if(typeof e?.content!=='string'||!e.content.trim())continue
+     result.push({book,uid:String(e.uid??k),title:e.comment||e.key?.join?.(', ')||'제목 없음',content:e.content,disabled:!!e.disable,on:!e.disable})
+    }
+   }
+   s.entries=result;s.filter='';s.note='항목 '+result.length+'개를 읽었어요. 비활성 항목은 기본 해제됩니다.'
+  }finally{busy='';refresh()}
+ })
+ btn(control,'캐릭터 카드에서 추출',async()=>{
+  guard()
+  const {characters}=await cards()
+  if(!here())return
+  s.entries=characters.map((a,i)=>({book:'캐릭터 카드',uid:String(i),title:a.name,content:[a.name,a.description,a.personality,a.scenario].join('\n'),on:true}))
+  s.note='카드 '+characters.length+'개를 읽었어요. 페르소나는 제외됩니다.';s.filter='';redraw()
+ })
+ if(s.entries.length){
+  const det=elm(box,'details','',{open:!s.rows.length})
+  elm(det,'summary','분석할 항목 · '+s.entries.length+'개')
+  const find=elm(det,'input','',{type:'search',placeholder:'항목명·본문 검색',value:s.filter})
+  const tools=elm(det,'section'),roll=elm(det,'div','',{className:'ob-roll'})
+  const match=()=>s.entries.filter(e=>(e.book+' '+e.title+' '+e.content).toLowerCase().includes(s.filter.toLowerCase()))
+  const label=elm(box,'small')
+  const count=()=>label.textContent='분석 대상 '+s.entries.filter(e=>e.on).length+'개 · 검색 밖의 선택도 포함'
+  const draw=()=>{
+   roll.replaceChildren()
+   for(const e of match()){
+    const row=elm(roll,'div')
+    tick(row,(e.disabled?'[비활성] ':'')+e.book+' #'+e.uid+' · '+e.title,e.on,v=>{e.on=v;count()})
+    const more=elm(row,'details');elm(more,'summary','원문');elm(more,'pre',e.content)
+   }
+   count()
+  }
+  find.oninput=()=>{s.filter=find.value;draw()}
+  btn(tools,'검색 결과 선택',()=>{for(const e of match())e.on=true;draw()})
+  btn(tools,'전체 해제',()=>{for(const e of s.entries)e.on=false;draw()})
+  draw()
+  btn(box,'AI로 과거 기억 추출',async()=>{
+   guard();if(needProfile())return
+   const entries=s.entries.filter(e=>e.on),groups=archive.batches(entries),profile=opts.profile
+   if(!groups.length)throw Error('항목을 선택하세요.')
+   if(!confirm('선택한 '+entries.length+'개 항목의 제목과 본문을 수집용 AI에 보냅니다. 최대 '+groups.length+'회 호출하며 비용이 발생할 수 있어요. 새 후보는 기존 목록에 추가합니다.'))return
+   const controller=stopper=new AbortController()
+   let added=0,rejected=0,done=0
+   try{
+    for(const group of groups){
+     if(!here()||controller.signal.aborted)break
+     busy='과거 기억 추출 '+(done+1)+' / '+groups.length;refresh()
+     const input=group.map(({title,content},id)=>({id,title,content}))
+     const result=await ask('수집',profile,archive.instruction,input,opts.reply,controller.signal)
+     if(!here()||controller.signal.aborted)break
+     const data=core.parseReply(result),rows=archive.candidates(data,group)
+     s.rows.push(...rows);added+=rows.length;rejected+=data.items.length-rows.length;done++
+    }
+   }finally{
+    s.note=done+'/'+groups.length+'회 완료 · 후보 '+added+'건 추가 · 근거 또는 형식 오류 '+rejected+'건 제외'
+    busy='';stopper=null;refresh();redraw()
+   }
+  })
+ }
+ if(busy.startsWith('과거 기억'))btn(box,'추출 중단',stop)
+ if(s.note)elm(box,'p',s.note)
+ if(!s.rows.length)return
+ elm(box,'h3','검토 대기 · '+s.rows.length+'건')
+ const actions=elm(box,'section')
+ btn(actions,'중복 제외 선택',()=>{
+  const seen=[...db().facts,...(db().tombs||[])]
+  for(const r of s.rows){
+   r.approved=false
+   try{const f=archive.fact(r);if(!archive.duplicate(f,seen)){seen.push(f);r.approved=true}}catch{}
+  }
+  redraw()
+ })
+ btn(actions,'모두 해제',()=>{s.rows.forEach(r=>r.approved=false);redraw()})
+ btn(actions,'후보 비우기',()=>{guard();if(confirm('저장하지 않은 후보를 모두 지울까요?')){s.rows=[];redraw()}})
+ const commit=async rows=>{
+  guard()
+  const prior=db(),{next,added,skipped}=archive.prepare(prior,rows)
+  if(!added.length)throw Error('선택한 후보가 없거나 모두 중복·차단된 기억이에요.')
+  if(!confirm((prior.worldName||'현재 채팅')+'에 기억 '+added.length+'건을 저장할까요? 중복·차단 '+skipped+'건 제외. 직전 취소 기록이 교체됩니다.'))return
+  const prev=structuredClone(prior);delete prev.undo
+  next.undo={prev,batch:'history-'+Date.now(),migration:true}
+  if(await save(next)){
+   s.rows=s.rows.filter(r=>!added.some(f=>f.history===r.source||f.history.book===r.source.book&&f.history.uid===r.source.uid&&f.history.quote===r.source.quote&&f.text===r.text.trim()&&rows.includes(r)))
+   s.note=added.length+'건 저장 · 수집 탭에서 직전 가져오기를 취소할 수 있어요.';redraw()
+  }
+ }
+ btn(actions,'선택한 기억 저장',()=>commit(s.rows.filter(r=>r.approved)))
+ const seen=[...db().facts,...(db().tombs||[])]
+ for(const r of s.rows){
+  const card=elm(box,'article')
+  const chosen=tick(card,'저장 선택',r.approved,v=>r.approved=v)
+  evidence(card,r.source)
+  const warning=elm(card,'small')
+  const compare=()=>{
+   try{const dup=archive.duplicate(archive.fact(r),seen);warning.textContent=dup?'중복 또는 같은 인물 관계 · '+dup.text:''}
+   catch(e){warning.textContent=e.message}
+  }
+  compare()
+  const priorCount=seen.length
+  try{seen.push(archive.fact(r))}catch{}
+  const kind=select(card,archive.kinds.map(t=>[t,t]),r.kind)
+  const changed=()=>{r.approved=false;chosen.checked=false
+   try{const dup=archive.duplicate(archive.fact(r),seen.slice(0,priorCount));warning.textContent=dup?'중복 또는 같은 인물 관계 · '+dup.text:''}catch(e){warning.textContent=e.message}}
+  kind.onchange=()=>{r.kind=kind.value;changed()}
+  for(const [k,t] of [['title','제목'],['people','인물 · 쉼표로 구분'],['when','시기'],['date','날짜 · YYYY / YYYY-MM / YYYY-MM-DD'],['text','기억 내용']]){
+   const field=elm(elm(card,'label',t),k==='text'?'textarea':'input','',{value:r[k],rows:3})
+   field.oninput=()=>{r[k]=field.value;changed()}
+  }
+  const tools=elm(card,'section')
+  btn(tools,'이 기억 저장',()=>commit([r]))
+  btn(tools,'제외',()=>{s.rows=s.rows.filter(x=>x!==r);redraw()})
+ }
+}
+function chronology(p){
+ const filter=elm(p,'input','',{type:'search',placeholder:'인물·사건·시기 검색'})
+ const list=elm(dlg,'div','',{className:'ob-history'})
+ const draw=()=>{
+  list.replaceChildren()
+  const rows=archive.timeline(db().facts).filter(f=>[f.key,f.text,f.who,...f.links,f.history?.when,f.history?.date].join(' ').toLowerCase().includes(filter.value.toLowerCase()))
+  elm(list,'small',rows.length+'건 · 날짜순 정렬 후 날짜 미상은 저장 순서로 표시해요.')
+  const tl=core.clock(db(),ctx().chat)
+  for(const f of rows){
+   elm(list,'h3',[f.history?.date||'날짜 미상',f.history?.when].filter(Boolean).join(' · '))
+   factCard(list,f,tl)
+  }
+ }
+ filter.oninput=draw;draw()
+}
+
 const views = {
   세계:world,
   일정(p){p.hidden=true;schedule.mount(dlg)},
+  가져오기:historyImport,
+  연대기:chronology,
   기억(p) {
     const rp=latest(ctx().chat);
     elm(p,'div',rp?['RP · '+rp.date,rp.time,rp.loc,'#'+rp.id].filter(Boolean).join(' · '):'RP 날짜 미확인',{className:'rp-scene'});
@@ -1022,7 +1209,7 @@ const views = {
         core.refreshStale(next,x.chat);
         if(!await save(next))return;
         if(id()!==key||ctx().chatMetadata!==meta)return;
-        records=[];checks=[];retried='';put('as_is_next_fix','');
+        loreSessions.delete(meta);records=[];checks=[];retried='';put('as_is_next_fix','');
         status='수집 기록 초기화 완료 · 남은 기억 '+next.facts.length+'개';
         refresh();toastr.success(status);
       });
@@ -1236,7 +1423,7 @@ const views = {
     elm(panel,'small','다른 도구나 사용자가 숨긴 일반 원문도 수집 모델에 전송될 수 있어요. 숨김 상태는 변경하지 않습니다. 중요 사건은 고용·관계·거주·인지 등 설정 변화 중심으로 수집합니다.');
   },
 };
-const ICONS={세계:'🌍',일정:'📅',기억:'🧠',관계:'👥',수집:'📥',주입:'💬',검사:'🔎',설정:'⚙️'};
+const ICONS={가져오기:'📚',연대기:'🗓️',세계:'🌍',일정:'📅',기억:'🧠',관계:'👥',수집:'📥',주입:'💬',검사:'🔎',설정:'⚙️'};
 /** 창 위쪽: 지금 하는 일을 어느 탭에서든 보여 준다. 탭 내용은 다시 그리지 않는다. */
 let top;
 function head(){
@@ -1261,7 +1448,7 @@ function render() {
     const b=btn(nav,t,async()=>{tab=t;dlg.scrollTop=0;if(t==='주입')await inject();render()},tab===t);
     b.dataset.icon=ICONS[t];if(tab===t)b.setAttribute('aria-current','page');
   }
-  const titles={세계:'🌍 세계선과 기본 설정',기억:'🧠 기억 보관함',관계:'👥 인물과 장소',수집:'📥 기억 수집',주입:'💬 주입 미리보기',검사:'🔎 답변 검사',설정:'⚙️ 확장 설정'};
+  const titles={가져오기:'과거 기억 가져오기',연대기:'사건 연대기',세계:'🌍 세계선과 기본 설정',기억:'🧠 기억 보관함',관계:'👥 인물과 장소',수집:'📥 기억 수집',주입:'💬 주입 미리보기',검사:'🔎 답변 검사',설정:'⚙️ 확장 설정'};
   if(titles[tab])elm(dlg,'h2',titles[tab],{className:'page-title'});
   views[tab](elm(dlg,'section','',{className:'page-tools'}));
 }

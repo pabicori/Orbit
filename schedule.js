@@ -1,4 +1,4 @@
-import {stamp,evaluate,prompt,instant,normalizeDates,parseList,carry,applies,kind,describe} from './engine.js?v=0902'
+import {stamp,evaluate,prompt,instant,normalizeDates,parseList,carry,applies,kind,describe} from './engine.js?v=0904'
 const ctx=()=>SillyTavern.getContext(), K='rp_schedule_v1'
 const db=()=>ctx().extensionSettings[K]??={worlds:[]}
 const meta=()=>ctx().chatMetadata[K]??={marks:[]}
@@ -10,7 +10,7 @@ const marks=()=>meta().marks.filter(x=>x.w===meta().id)
 // 스와이프와 재생성에서 버려질 답변을 빼는 일은 Orbit 본체가 맡고, 여기서는 받은 대화만 평가한다.
 export function preview(chat=ctx().chat){
  const w=world()
- return w?.enabled?prompt(evaluate(w.rules,chat,marks())):''
+ return w?.enabled?[prompt(evaluate(w.rules,chat,marks())),life.hint(ctx(),profiles(w),clock(chat),chat)].filter(Boolean).join('\n'):''
 }
 export function update(chat=ctx().chat){
  remember()
@@ -41,7 +41,7 @@ function edited(id){
 }
 const drafts=new Map(),picks=new Map(),edits=new Map(),opened=new Set()
 const KINDS={regular:['정기','🔁'],period:['기간','🗓️'],rule:['조건부','⚖️'],custom:['관습','🎭'],once:['일회성','⭐']}
-const TABS=[['now','📊 현황'],['list','🗂️ 목록'],['find','🔎 분석'],['log','📜 기록'],['set','⚙️ 설정']]
+const TABS=[['now','📊 현황'],['list','🗂️ 목록'],['life','🌙 생활'],['find','🔎 분석'],['log','📜 기록'],['set','⚙️ 설정']]
 let tab='now',filter='all',form=null,busy=false
 
 // h('div.a.b',{속성},자식...) 문자열은 항상 텍스트로만 넣는다.
@@ -86,10 +86,10 @@ function save(){
  if(ctx().chat.length)(ctx().saveMetadata?.() ?? ctx().saveChat?.())
  update();render()
 }
-function clock(){
+function clock(chat=ctx().chat){
  let now
  const mine=marks()
- ctx().chat.forEach((m,i)=>{now=stamp(mine.findLast(x=>x.i===i&&x.text===m.mes&&x.clock)?.clock||m.mes||'')||now})
+ chat.forEach((m,i)=>{now=stamp(mine.findLast(x=>x.i===i&&x.text===m.mes&&x.clock)?.clock||m.mes||'')||now})
  return now
 }
 function record(data){
@@ -355,7 +355,7 @@ function viewLog(w,history){
 }
 function viewSet(w,active){
  const row=(label,on,run)=>h('div.rps-line',null,h('span',null,label),toggle(on,label,run))
- const sent=h('details',null,h('summary',null,'💬 AI에게 보내는 내용'),h('pre',null,w.enabled?prompt(active)||'지금 보낼 일정이 없어요.':'일정 주입이 꺼져 있어요.'))
+ const sent=h('details',null,h('summary',null,'💬 AI에게 보내는 내용'),h('pre',null,w.enabled?preview()||'지금 보낼 일정이 없어요.':'일정 주입이 꺼져 있어요.'))
  keep(sent,w.id+'/preview')
  return [h('section',null,h('h3',null,'🌍 세계'),pickWorld(w)),
   h('section',null,h('h3',null,'💬 주입'),row('이 세계관의 일정을 AI에게 전달',w.enabled,v=>{w.enabled=v;save()})),
@@ -427,7 +427,7 @@ function draw(){
  if(!has)root.replaceChildren(empty('열린 채팅이 없어요','메시지가 있는 채팅을 열고 다시 오세요.'))
  else if(!w)root.replaceChildren(...[h('p',null,db().worlds.length?'저장한 일정 세계관을 불러오거나 새로 만드세요.':'일정을 담을 세계관을 먼저 만들어 주세요.'),db().worlds.length>0&&tools(null),extra||(db().worlds.length?null:createWorld())].filter(Boolean))
  else{
-  const view={now:()=>viewNow(w,now,active),list:()=>viewList(w),find:()=>viewFind(w),log:()=>viewLog(w,history),set:()=>viewSet(w,active)}[tab]()
+  const view={now:()=>viewNow(w,now,active),list:()=>viewList(w),life:()=>viewLife(w,now),find:()=>viewFind(w),log:()=>viewLog(w,history),set:()=>viewSet(w,active)}[tab]()
   const nav=h('nav.rps-nav',{'aria-label':'일정 화면'},TABS.map(([id,name])=>{
    const t=h('button'+(tab===id?'.on':''),{type:'button',k:'tab|'+id,'aria-current':tab===id?'page':null},name,(id==='find'&&(w.changed||w.pending.length>0))&&h('i.rps-dot',{title:w.changed?'로어북이 바뀜':'승인을 기다리는 후보'}))
    t.onclick=()=>{tab=id;form=null;render()}
@@ -453,4 +453,67 @@ async function check(){
  w.changes=changes;w.changed=!!changes.length
  if(update)render()
  }
+}
+
+import * as life from './life.js'
+const profiles=w=>ctx().chatMetadata.orbitLife?.[w.id]||[]
+const sessions=new WeakMap()
+function viewLife(w,now){
+ const c=ctx(),m=c.chatMetadata,id=c.getCurrentChatId()
+ if(!sessions.has(m))sessions.set(m,new Map())
+ const map=sessions.get(m)
+ if(!map.has(w.id))map.set(w.id,{name:'',book:'',draft:null})
+ const s=map.get(w.id),list=profiles(w),valid=()=>ctx().chatMetadata===m&&ctx().getCurrentChatId()===id&&world()===w
+ const store=rows=>{
+  if(!valid())throw Error('채팅이 변경됐어요.')
+  ;(m.orbitLife??={})[w.id]=rows
+  s.draft=null;save()
+ }
+ const names=[...new Set([...life.actors(c),...list.map(p=>p.name)])]
+ const target=h('input.text_pole',{value:s.name,placeholder:'캐릭터 또는 NPC 이름',maxLength:80,k:'life-person'})
+ target.oninput=()=>s.name=target.value
+ const book=options([['','로어북 선택 (선택 사항)'],...(c.getWorldInfoNames?.()||[]).map(n=>[n,n])],s.book,'life-book')
+ book.onchange=()=>s.book=book.value
+ const generate=async()=>{
+  const name=s.name.trim(),b=s.book
+  if(!name||name===c.name1)throw Error('대상 캐릭터 이름을 지정하세요.')
+  if(busy||!valid()||!await ask(name+'의 생활 일정을 만들기 위해 캐릭터 카드, 해당 인물의 확정 기억과 선택한 로어북 일부를 현재 AI에 보낼까요?','생성')||busy||!valid())return
+  busy=true;render()
+  try{
+   const cards=(await hooks.cards()).characters
+   if(!valid())return
+   const lore=b?(await source(b)).split(/\n(?=\[\d+ )/).filter(t=>t.toLowerCase().includes(name.toLowerCase())).join('\n').slice(0,14000):''
+   if(!valid())return
+   const data={name,cards,facts:life.facts(c,name),lore}
+   if(!JSON.stringify({...data,name:''}).toLowerCase().includes(name.toLowerCase())&&!data.facts.length)throw Error('카드·기억·로어북에서 이름을 찾지 못했어요.')
+   const jobs=life.jobs(c,name)
+   const raw=await c.generateRaw({prompt:life.instruction+JSON.stringify(data)})
+   if(!valid()||jobs!==life.jobs(c,name))throw Error('채팅 또는 직업 정보가 변경되어 생성을 취소했어요.')
+   s.draft={...life.parse(raw),name,enabled:true,jobs}
+  }finally{busy=false;render()}
+ }
+ const out=[h('section',null,h('h3',null,'주간 생활 일정'),h('small',null,'인물별로 한 번씩 생성해요. 시간은 RP 현지 기준이며 추정값을 포함해요. 이 채팅에만 저장됩니다.'))]
+ const d=s.draft
+ if(!d){
+  out.push(h('section',null,h('div.rps-actions',null,names.map(n=>btn(n,()=>{s.name=n;render()}))),target,book,btn(busy?'분석 중…':'AI로 시간표 만들기',generate,{cls:'.primary'})))
+  for(const p of list){
+   const stale=p.jobs!==life.jobs(c,p.name)
+   out.push(h('section',null,h('h3',null,p.name),h('p',null,stale?'직업 정보 변경 · 주입 보류':!p.enabled?'꺼짐':!now?.t?'RP 시각 미확인':life.current(p,now)||'현재 정해진 활동 없음'),
+   h('div.rps-actions',null,btn('시간표 편집',()=>{s.draft=structuredClone(p);render()}),btn(p.enabled?'끄기':'켜기',()=>store(list.map(x=>x===p?{...p,enabled:!p.enabled}:x))),btn('삭제',async()=>{if(await ask(p.name+'의 생활 일정을 삭제할까요?','삭제'))store(list.filter(x=>x!==p))}))))
+  }
+  return out
+ }
+ const input=(obj,key,label,type='time',i='')=>{
+  const el=h('input.text_pole',{type,value:obj[key],k:'life'+i+key,maxLength:100})
+  el.oninput=()=>obj[key]=el.value
+  return h('label',null,label,el)
+ }
+ out.push(h('section',null,h('h3',null,d.name+' · 시간표 검토'),h('small',null,'저장 시 기존 시간표를 교체합니다. 수면 시작과 종료가 같으면 수면을 제외해요.'),h('div.life-times',null,input(d,'sleepStart','취침'),input(d,'sleepEnd','기상')),!d.schedule.length&&h('p',null,'활동이 없어요. 수면만 저장하거나 활동을 추가하세요.')))
+ d.schedule.forEach((x,i)=>{
+  const a=options([['busy','바쁨'],['limited','잠깐 가능'],['free','여유']],x.availability,'life-av'+i)
+  a.onchange=()=>x.availability=a.value
+  out.push(h('section',null,input(x,'activity','활동','text',i),h('div.life-week',null,[1,2,3,4,5,6,0].map(n=>btn('일월화수목금토'[n],()=>{x.days=x.days.includes(n)?x.days.filter(y=>y!==n):[...x.days,n];render()},{cls:x.days.includes(n)?'.on':'',k:'day'+i+n}))),h('div.life-times',null,input(x,'start','시작','time',i),input(x,'end','종료','time',i)),a,btn('활동 삭제',()=>{d.schedule.splice(i,1);render()})))
+ })
+ out.push(h('div.rps-actions',null,d.schedule.length<12&&btn('＋ 활동',()=>{d.schedule.push({activity:'',start:'09:00',end:'10:00',days:[1,2,3,4,5],availability:'busy'});render()}),btn('취소',()=>{s.draft=null;render()}),btn('시간표 저장',()=>store([...list.filter(x=>x.name!==d.name),{...d,...life.validate(d),jobs:life.jobs(c,d.name)}]),{cls:'.primary'})))
+ return out
 }
