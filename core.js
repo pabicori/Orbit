@@ -1,9 +1,9 @@
-import {hasRelationCue,pair,relationLike,verifyRelation} from './relation.js?v=0904';
-import {profileRoles,jobRoles,caution,former,prioritize} from './npc.js?v=0904';
-import {decision,readable,importance} from "./policy.js?v=0904";
-import {splitPlans,absolute,latest,matchesQuote} from './scene.js?v=0904';
-import { canonical, closed, phases, tracked } from './lifecycle.js?v=0904';
-import { timeline, describeDays, findSkip, skipBlocked } from './time.js?v=0904';
+import {hasRelationCue,pair,relationLike,verifyRelation} from './relation.js?v=0905';
+import {profileRoles,jobRoles,caution,former,prioritize} from './npc.js?v=0905';
+import {decision,readable,importance} from "./policy.js?v=0905";
+import {splitPlans,absolute,latest,matchesQuote} from './scene.js?v=0905';
+import { canonical, closed, phases, tracked } from './lifecycle.js?v=0905';
+import { timeline, describeDays, findSkip, skipBlocked } from './time.js?v=0905';
 export { timeline, describeDays };
 
 export const types = ['현재', '부재', '인물', '장소', '설정', '인지', '일정', '사건'];
@@ -199,11 +199,40 @@ export function similar(a, b) {
 export function parseReply(raw) {
   const text = String(raw ?? '').replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, '');
   const from = text.indexOf('{'), to = text.lastIndexOf('}');
-  try { return JSON.parse(text.slice(from, to + 1)); } catch { throw Error('모델 응답이 잘렸거나 JSON이 아닙니다'); }
+  let data;
+  try { data = JSON.parse(text.slice(from, to + 1)); } catch { throw Error('모델 응답이 잘렸거나 JSON이 아닙니다'); }
+  // 연결 프로필/모델마다 선택 필드 생략과 숫자 문자열 출력이 달라 이를 공통 형식으로 정규화한다.
+  if (!Array.isArray(data.changes)) {
+    const alternate = data.memories || data.facts || data.items;
+    if (Array.isArray(alternate)) data.changes = alternate;
+  }
+  if (Array.isArray(data.changes)) data.changes = data.changes.map((rawEntry, index) => {
+    if (!rawEntry || typeof rawEntry !== 'object' || Array.isArray(rawEntry)) return rawEntry;
+    const f = { ...rawEntry };
+    f.key ??= f.name ?? f.title ?? f.label;
+    f.text ??= f.content ?? f.description ?? f.fact;
+    f.who ??= f.person ?? f.character;
+    f.place ??= f.location;
+    // links는 선택 필드다. 비어 있는 관계/별칭 목록을 생략한 정상 응답도 허용한다.
+    if (f.links == null) f.links = [];
+    else if (typeof f.links === 'string') f.links = f.links.split(/[,，;；]/).map(x => x.trim()).filter(Boolean);
+    if (typeof f.source === 'string' && /^#?\d+$/.test(f.source.trim())) f.source = Number(f.source.replace('#', '').trim());
+    if (typeof f.type === 'string') {
+      const aliases = { '인물 정보':'인물', '캐릭터':'인물', '인물 설정':'인물', '장소 정보':'장소', '세계관':'설정', '과거 사건':'사건', '과거':'사건', '기억':'사건', 'fact':'설정', 'event':'사건', 'person':'인물', 'location':'장소', 'setting':'설정' };
+      f.type = aliases[f.type.trim()] || f.type.trim();
+    }
+    if (typeof f.basis === 'string') {
+      const aliases = { '서술':'서술', '확정 서술':'서술', 'narration':'서술', 'dialogue':'대사', '대화':'대사', '변경':'변경', 'change':'변경', '추측':'추측', 'inference':'추측' };
+      f.basis = aliases[f.basis.trim()] || f.basis.trim();
+    }
+    return f;
+  });
+  return data;
 }
 function clean(f) {
-  if (!f || !types.includes(f.type) || !field(f.key) || !field(f.text) || !Array.isArray(f.links) || !f.links.every(x => typeof x === 'string')) return null;
-  const entry = { key: f.key.trim(), type: f.type, text: f.text.trim(), who: field(f.who), role: roles.includes(f.role) ? f.role : '기타', place: field(f.place), links: uniq(f.links) };
+  if (!f || !types.includes(f.type) || !field(f.text) || !Array.isArray(f.links) || !f.links.every(x => typeof x === 'string')) return null;
+  const key = field(f.key) || [field(f.who), field(f.role), field(f.place)].filter(Boolean).join(' ') || field(f.text).slice(0, 48);
+  const entry = { key, type: f.type, text: f.text.trim(), who: field(f.who), role: roles.includes(f.role) ? f.role : '기타', place: field(f.place), links: uniq(f.links) };
   if(f.type==='사건'&&importance.includes(f.impact))entry.impact=f.impact;
   if (phases.includes(f.phase)) entry.phase=f.phase;
   if (Number.isFinite(f.due) && f.due >= 0) entry.due = f.due;
@@ -316,7 +345,10 @@ export function merge(db, chat, ids, raw, range = false, flags = {}, review = fa
     return entry && { screenKey:f.source+'|'+(f.ref?entry.key:f.key), quote:field(f.quote), entry: { ...entry, source: f.source, proof: stamp(chat[f.source]) }, basis: f.basis };
   }).filter(Boolean).sort((a, b) => a.entry.source - b.entry.source);
   report.bad = (review?issues.length:0)+data.changes.length-good.length;
-  if (!review && data.changes.length && !good.length && !report.issues.length) throw Error('기억 형식 오류');
+  if (!review && data.changes.length && !good.length && !report.issues.length) {
+    const hasSource = data.changes.some(f => f && Number.isInteger(f.source) && known.has(f.source));
+    throw Error(hasSource ? '기억 형식 오류 · type/text/key 필드를 확인할 수 없어요' : '기억 형식 오류 · source 메시지 번호가 현재 수집 구간과 맞지 않아요');
+  }
   const tl = clock(next, chat);
   for (const { entry, basis, quote, screenKey } of good) {
     if(approval && !review && entry.type==='현재' && entry.role!=='현 위치'){report.dropped++;continue;}

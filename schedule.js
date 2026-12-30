@@ -1,4 +1,4 @@
-import {stamp,evaluate,prompt,instant,normalizeDates,parseList,carry,applies,kind,describe} from './engine.js?v=0904'
+import {stamp,evaluate,prompt,instant,normalizeDates,parseList,carry,applies,kind,describe} from './engine.js?v=0905'
 const ctx=()=>SillyTavern.getContext(), K='rp_schedule_v1'
 const db=()=>ctx().extensionSettings[K]??={worlds:[]}
 const meta=()=>ctx().chatMetadata[K]??={marks:[]}
