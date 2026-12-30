@@ -1,5 +1,5 @@
-import {fresh,clock,resolve,status,stamp,refreshStale,reindex} from './core.js?v=0905';
-import {latest} from './scene.js?v=0905';
+import {fresh,clock,resolve,status,stamp,refreshStale,reindex} from './core.js?v=0907';
+import {latest} from './scene.js?v=0907';
 
 function snapshot(state){
  const {forkBackup,undo,...live}=state;
@@ -9,7 +9,7 @@ export function forkWorld(source,oldChat,current,chat,w){
  if(!Array.isArray(source?.facts))throw Error('저장된 기억 형식을 확인할 수 없어요.');
  const original=reindex(snapshot(source),oldChat), tl=clock(original,oldChat);
  const next=fresh();
- for(const k of ['dictionary','secrecy','autoAge','revisions','blocked','tombs'])if(original[k]!=null)next[k]=structuredClone(original[k]);
+ for(const k of ['history','dictionary','secrecy','autoAge','revisions','blocked','tombs'])if(original[k]!=null)next[k]=structuredClone(original[k]);
  const from=latest(oldChat),to=latest(chat);
  const delta=from&&to?Math.max(0,(Date.parse(to.date)-Date.parse(from.date))/86400000):0;
  const at=chat.length-1;
@@ -18,6 +18,7 @@ export function forkWorld(source,oldChat,current,chat,w){
   const st=status(f,oldChat,tl);
   const copy=structuredClone(f);
   for(const k of ['prev','restored','source','proof','at','atProof','origin','forkAge','forkUncertain'])delete copy[k];
+  if(item.prev)copy.prev=item.prev.map(({source,proof,at,atProof,...p})=>p)
   copy.origin='branch';copy.at=at;
   if(at>=0)copy.atProof=stamp(chat[at]);
   copy.forkAge=(st.days||0)+delta;

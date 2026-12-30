@@ -5,13 +5,6 @@ export function readable(m,includeHidden=false){
  return !!includeHidden && !m.extra?.type && !m.extra?.is_system;
 }
 export const importance=['거주','고용','소속','관계','인지','비밀','가족','건강','소유','기타 설정'];
-export const brief=[
- '장기 서사 요약은 다른 도구가 담당한다. 대화 요약, 감정선, 반복 일상, 자세, 사소한 소지품은 저장하지 않는다.',
- 'NPC 직업·근무 정보·현 위치, 거주지, 인물 관계, 별칭, 소속, 지식, 공개 범위, 부재, 이행 확인이 필요한 일정과 지속 설정을 바꾼 중요 사건만 기록한다.',
- '지속 상태와 이를 변경한 사건은 서로 다른 항목으로 쓴다. 예를 들어 정식 채용은 고용 사건과 새 근무지, 부모에게 교제를 알린 일은 인지 사건과 새 인지 범위로 구별한다.',
- '사건은 impact에 '+importance.join('/')+' 중 하나를 명시한다. 장면만 서술한 사건 금지. 모든 changes에 quote(해당 메시지에 실제 존재하는 근거 구절)를 포함한다.',
- '관계 변화는 role 관계로 쓴다. 실제 장소 이동과 장기 부재를 구분하고 비밀을 안다는 사실과 공개 권한을 구분한다.'
-].join('\n');
 export function decision(mode,f,old,basis,quoted){
  if(!mode)return '';
  if(mode==='manual')return '직접 승인 모드';

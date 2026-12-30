@@ -181,7 +181,7 @@ export function carry(marks,i,before,after){
 export function prompt(rows){
  if(!rows.length)return ''
  return ['[RP schedule | world facts only] Check eligibility, location and knowledge first. A duty is not a completed action. Do not invent times, penalties, movement or user actions. Respect active durations and conflicts. Mention only when relevant. Never replay an event.',
- ...rows.map(({r,status,time,end})=>[status,time,r.name,r.must?'required':'context',r.target,r.note,r.hours? r.hours+'h':'',end?new Date(end).toISOString().slice(0,16):''].filter(Boolean).join(' | '))].join('\n').slice(0,2400)
+ ...rows.map(({r,status,time,end})=>[({'시각 도달':'due','조건 확인':'check conditions','연기 시각 도달':'postponed time reached','종료 예정 시각 경과 · 확인 필요':'expected end passed, verify','진행':'ongoing'})[status]||status,time,r.en||r.name,r.must?'required':'context',r.targetEn||r.target,r.noteEn||r.note,r.hours? r.hours+'h':'',end?new Date(end).toISOString().slice(0,16):''].filter(Boolean).join(' | '))].join('\n').slice(0,2400)
 }
 
 // 화면 표시용 분류와 반복 설명

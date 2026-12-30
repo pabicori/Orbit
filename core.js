@@ -1,14 +1,15 @@
-import {hasRelationCue,pair,relationLike,verifyRelation} from './relation.js?v=0905';
-import {profileRoles,jobRoles,caution,former,prioritize} from './npc.js?v=0905';
-import {decision,readable,importance} from "./policy.js?v=0905";
-import {splitPlans,absolute,latest,matchesQuote} from './scene.js?v=0905';
-import { canonical, closed, phases, tracked } from './lifecycle.js?v=0905';
-import { timeline, describeDays, findSkip, skipBlocked } from './time.js?v=0905';
+import {decode,adapt,normalize,record,english,relationLabel} from './schema.js?v=0907'
+import {hasRelationCue,pair,relationLike,verifyRelation} from './relation.js?v=0907';
+import {profileRoles,jobRoles,caution,former,prioritize} from './npc.js?v=0907';
+import {decision,readable,importance} from "./policy.js?v=0907";
+import {splitPlans,absolute,latest,matchesQuote} from './scene.js?v=0907';
+import { canonical, closed, phases, tracked } from './lifecycle.js?v=0907';
+import { timeline, describeDays, findSkip, skipBlocked } from './time.js?v=0907';
 export { timeline, describeDays };
 
 export const types = ['현재', '부재', '인물', '장소', '설정', '인지', '일정', '사건'];
 
-export const roles = ['근무지', '거주지', '현 위치', '부재', '소속', '직업','고용 상태','담당 업무','근무 시간','경력', '관계', '인지', '장소 별칭', '인물 별칭', '기타'];
+export const roles = ['나이','생년월일','출신지','과거 관계','근무지', '거주지', '현 위치', '부재', '소속', '직업','고용 상태','담당 업무','근무 시간','경력', '관계', '인지', '장소 별칭', '인물 별칭', '기타'];
 export const fresh = () => ({ facts: [], done: {}, blocked: [] });
 
 const ONE = profileRoles.filter(k=>k!=='경력');
@@ -208,7 +209,7 @@ export function parseReply(raw) {
   }
   if (Array.isArray(data.changes)) data.changes = data.changes.map((rawEntry, index) => {
     if (!rawEntry || typeof rawEntry !== 'object' || Array.isArray(rawEntry)) return rawEntry;
-    const f = { ...rawEntry };
+    const f = decode({ ...rawEntry });
     f.key ??= f.name ?? f.title ?? f.label;
     f.text ??= f.content ?? f.description ?? f.fact;
     f.who ??= f.person ?? f.character;
@@ -227,34 +228,37 @@ export function parseReply(raw) {
     }
     return f;
   });
-  return data;
+  return adapt(data);
 }
 function clean(f) {
   if (!f || !types.includes(f.type) || !field(f.text) || !Array.isArray(f.links) || !f.links.every(x => typeof x === 'string')) return null;
   const key = field(f.key) || [field(f.who), field(f.role), field(f.place)].filter(Boolean).join(' ') || field(f.text).slice(0, 48);
-  const entry = { key, type: f.type, text: f.text.trim(), who: field(f.who), role: roles.includes(f.role) ? f.role : '기타', place: field(f.place), links: uniq(f.links) };
+  const entry = { relationType:relationLabel(f.relationType)&&f.direction?f.relationType:null,en:field(f.en)||null,key, type: f.type, text: f.text.trim(), who: field(f.who), role: roles.includes(f.role) ? f.role : '기타', place: field(f.place), links: uniq(f.links) };
   if(f.type==='사건'&&importance.includes(f.impact))entry.impact=f.impact;
   if (phases.includes(f.phase)) entry.phase=f.phase;
   if (Number.isFinite(f.due) && f.due >= 0) entry.due = f.due;
   return entry;
 }
-const version = f => ({history:f.history, forkAge:f.forkAge,forkUncertain:f.forkUncertain,evidence:f.evidence, impact:f.impact, phase:f.phase, role:f.role, who:f.who, text: f.text, type: f.type, place: f.place, links: f.links, source: f.source, proof: f.proof, at: f.at, atProof: f.atProof, due: f.due, origin: f.origin });
+export const version = f => ({personId:f.personId,targetId:f.targetId,target:f.target,relationType:f.relationType,direction:f.direction,en:f.en,history:f.history, forkAge:f.forkAge,forkUncertain:f.forkUncertain,evidence:f.evidence, impact:f.impact, phase:f.phase, role:f.role, who:f.who, text: f.text, type: f.type, place: f.place, links: f.links, source: f.source, proof: f.proof, at: f.at, atProof: f.atProof, due: f.due, origin: f.origin });
 function write(db, old, entry) {
   if (!old) { db.facts.push(entry); return; }
   const keep = { key: old.key };
+  if(pair(entry)&&entry.who!==old.who){keep.personId=old.targetId;keep.targetId=old.personId;keep.target=old.who}
+  else if(pair(entry)){keep.personId=old.personId;keep.targetId=old.targetId}
   if (!entry.who && entry.role === '기타') for (const k of ['who', 'role', 'place']) if (old[k]) keep[k] = old[k];
   // 같은 장소에 대한 갱신이면 사용자가 모아 둔 별칭을 잃지 않는다.
-  if (norm(old.place) === norm(entry.place)) keep.links = uniq([...entry.links, ...old.links]).slice(0, 16);
-  if (old.proof !== entry.proof && (old.phase !== entry.phase || old.text !== entry.text || old.source !== entry.source)) keep.prev = [version(old), ...(old.prev || [])].slice(0, 4);
+  if (!pair(entry) && norm(old.place) === norm(entry.place)) keep.links = uniq([...entry.links, ...old.links]).slice(0, 16);
+  
+  if (old.phase !== entry.phase || old.text !== entry.text || old.source !== entry.source || old.place!==entry.place || old.en!==entry.en) keep.prev = [version(old), ...(old.prev || [])];
   for (const k of ['forkAge','forkUncertain','evidence','impact','phase','due', 'origin', 'at', 'atProof']) delete old[k];
   Object.assign(old, entry, keep);
 }
 function locate(db, entry) {
   if(pair(entry))return db.facts.find(f=>pair(f)===pair(entry));
   const sk = slot(entry);
-  const found = db.facts.find(x => sk && slot(x) === sk) || db.facts.find(x => x.key === entry.key && !(sk && slot(x)));
+  const found = db.facts.find(x => sk && slot(x) === sk) || db.facts.find(x => x.key === entry.key && !sk && !slot(x) && norm(x.who)===norm(entry.who) && x.role===entry.role);
   if (found || sk || ['사건', '일정', '현재'].includes(entry.type)) return found;
-  return db.facts.find(x => !slot(x) && x.type === entry.type && norm(x.who) === norm(entry.who) && similar(x.text, entry.text) >= 0.72);
+  return db.facts.find(x => !slot(x) && x.role===entry.role && x.type === entry.type && norm(x.who) === norm(entry.who) && similar(x.text, entry.text) >= 0.72);
 }
 function freeKey(db, entry) {
   let key = entry.key, n = 2;
@@ -315,7 +319,7 @@ function reviewReply(raw,db,chat,ids,issues){
       source=found[0];
     }
     return {key:old.key,type:old.type,role:old.role,who:field(f.who)||old.who,place:old.place,
-      links:old.links||[],phase,quote,source,text:f.text,basis:f.basis,due:f.due};
+      links:old.links||[],phase,quote,source,en:f.en,text:f.text,basis:f.basis,due:f.due};
   }).filter(Boolean);
   return {complete:true,changes};
 }
@@ -337,10 +341,13 @@ export function merge(db, chat, ids, raw, range = false, flags = {}, review = fa
       canonical(entry,next.dictionary);
       if(f.ref){
         const matches=next.facts.filter(x=>refOf(x)===f.ref);
-        if(matches.length!==1){report.issues.push('기억 ID 불일치 · '+entry.key);return null;}
+        if(matches.length!==1 || (slot(matches[0])&&slot(matches[0])!==slot(entry)&&!entry.phase) || (pair(matches[0])&&pair(matches[0])!==pair(entry))){report.issues.push('기억 ID 불일치 · '+entry.key);return null;}
         entry.key=matches[0].key;
       }
-      if(entry.type==='일정' && /오늘|내일|모레|다음\s*주/.test(entry.text))entry.text=absolute(entry.text,latest(chat,f.source)?.date);
+      if(entry.type==='일정' && /오늘|내일|모레|다음\s*주/.test(entry.text)){
+        entry.text=absolute(entry.text,latest(chat,f.source)?.date)
+        if(/tomorrow|today|next week/i.test(entry.en||''))entry.en=null
+      }
     }
     return entry && { screenKey:f.source+'|'+(f.ref?entry.key:f.key), quote:field(f.quote), entry: { ...entry, source: f.source, proof: stamp(chat[f.source]) }, basis: f.basis };
   }).filter(Boolean).sort((a, b) => a.entry.source - b.entry.source);
@@ -383,7 +390,7 @@ export function merge(db, chat, ids, raw, range = false, flags = {}, review = fa
     if (buried(next, entry)) { report.dropped++; continue; }
     if (old && !invalid(old, chat) && old.source > entry.source) { report.covered++; continue; }
     const unknown=speakers && entry.who && ![...speakers,...ids.flatMap(i=>[chat[i].name,chat[i].mes]),...next.facts.map(f=>f.who),...(next.dictionary||[]).map(pair=>pair[1])].some(t=>String(t||'').includes(entry.who));
-    const risk = review ? "" : decision(approval,entry,old,basis,quote && matchesQuote(chat[entry.source].mes,quote));
+    const risk = review ? "" : ['나이','생년월일','출신지'].includes(entry.role)&&(!entry.who||!quote||!matchesQuote(chat[entry.source].mes,quote))?'인물 정보 근거 확인':decision(approval,entry,old,basis,quote && matchesQuote(chat[entry.source].mes,quote));
     const why = relationRisk || holds.get(screenKey) || holds.get(entry.source+'|'+entry.key) || (!review && approval && caution(entry,quote)) || (unknown ? '원문에서 인물 표기를 확인할 수 없어요' : '') || (entry.phase && old && (old.lock || basis==='대사' || flags[proof]?.length) ? '상태 변경 근거 확인' : '') || objection(next, chat, entry, old, basis, tl, map, flags[proof]?.some(n => sameName(n, entry.who, map))) || risk;
     if (why === 'same') { report.covered++; continue; }
     if (why) {
@@ -403,9 +410,9 @@ export function merge(db, chat, ids, raw, range = false, flags = {}, review = fa
   if(!review) for (const i of ids) {
     next.done[i] = stamp(chat[i]);
   }
-  next.history=[{at:Date.now(),review,start:ids[0],end:ids.at(-1),...report},...(next.history||[])].slice(0,30);
+  next.history=[{at:Date.now(),review,start:ids[0],end:ids.at(-1),...report},...(next.history||[])];
   refreshStale(next, chat);
-  Object.defineProperty(next, 'report', { value: report, enumerable: false });
+  normalize(next);Object.defineProperty(next, 'report', { value: report, enumerable: false });
   return next;
 }
 export function refreshStale(db, chat) {
@@ -433,18 +440,25 @@ export function mergeCard(db, raw, mark, sources=[]) {
   const good = data.changes.map(x=>{const f=clean(x);if(f&&relationLike(f))f.cardQuote=field(x.quote);return f;}).filter(f => f && !['현재', '부재', '사건', '일정'].includes(f.type) && !['현 위치', '부재'].includes(f.role));
   if (data.changes.length && !good.length) throw Error('기억 형식 오류');
   const next = structuredClone(db);
-  next.facts = next.facts.filter(f => f.origin !== 'card' || f.pin || f.lock || f.role==='관계' && f.evidence);
+  normalize(next);
   let applied = 0;
   for (const entry of good) {
     canonical(entry,next.dictionary);
     if(relationLike(entry)&&verifyRelation(entry,entry.cardQuote,sources))continue;
     delete entry.cardQuote;
-    if (buried(next, entry) || locate(next, entry)) continue;
+    if (buried(next, entry)) continue;
+    const prior=locate(next,entry)
+    if(prior){
+      if(prior.origin==='card'&&!prior.pin&&!prior.lock&&prior.text!==entry.text){
+        write(next,prior,{...entry,origin:'card'});applied++
+      }
+      continue
+    }
     next.facts.push({ ...entry, key: freeKey(next, entry), origin: 'card' });
     applied++;
   }
   next.card = mark;
-  Object.defineProperty(next, 'report', { value: { applied }, enumerable: false });
+  normalize(next);Object.defineProperty(next, 'report', { value: { applied }, enumerable: false });
   return next;
 }
 
@@ -459,6 +473,10 @@ export function sceneFor(chat, tl = timeline(chat, {}, stamp)) {
   return { scene: visible.join('\n'), boundary: tl.boundary };
 }
 export function lineOf(f, state) {
+  if(['관계','과거 관계'].includes(f.role)&&f.who&&f.links?.length){
+    const other=f.links.find(n=>norm(n)!==norm(f.who));
+    if(other)return '['+(f.role==='과거 관계'?'Past relationship only':'Relationship')+[f.history?.date,f.history?.when].filter(Boolean).map(t=>' · '+t).join('')+'] '+f.who+' → '+other+' — '+f.text+(f.history?.detail&&f.history.detail!==f.text?' ('+f.history.detail+')':'');
+  }
   const parts = [f.who, f.role === '기타' ? '' : f.role, f.place].filter(Boolean);
   const label = parts.length ? parts.filter((p, i) => i < 1 || !norm(f.text).includes(norm(p))).join(' · ') : f.key;
   const note = state?.state === 'unsure' && state.days===0 ? ' (이전 장면 · 현재 미확인)' : state?.state === 'unsure' ? ' (' + describeDays(state.days) + ' 전 확인 · 현재 미확인)' : '';
@@ -497,17 +515,17 @@ function movement(rows, raw, map) {
   }
   return null;
 }
-const HEADER = '[세계관 자료] 최신 사용자 서술 우선. 집·직장≠현 위치, 통화≠동석. 근거 없는 등장·미전달 정보 사용 금지. 미확인은 단정 금지.';
+const HEADER = '[Orbit] Latest user facts prevail. Home, work or calls do not imply presence. Respect POV knowledge and relationship history. Never invent ties, arrivals or uncertain facts.';
 export const rulePrompt=rule=>HEADER+'\n'+secrecy(rule);
 export const packRule={topic:'셰이프시프터(늑대인간)와 뱀파이어의 실재·정체',known:'퀼렛 셰이프시프터 및 이미 안다고 확정된 당사자',allowed:'퀼렛 셰이프시프터끼리만. 일반 퀼렛과 외부인에게는 금지'};
 export function secrecy(rule){
  if(!rule?.enabled||!rule.topic?.trim())return '';
- return '[비밀] '+rule.topic+' | 인지: '+rule.known+' | 공개 허용: '+rule.allowed+' | 아는 것과 공개 권한은 별개. 모르면 사실로 추론하지 말 것. 청자 전원의 허용이 확실하지 않으면 질문받아도 발설·확인·암시·경고·서술을 통한 누설 없이 일상적으로 대응.';
+ return '[Secret] '+rule.topic+' | Known by: '+rule.known+' | Disclosure allowed: '+rule.allowed+' | Knowledge is not permission. Never infer secrets. Unless every listener is authorized, do not reveal, confirm, hint or warn, even through narration.';
 }
 
 const RANK = { pin: 10, away: 9, now: 8, direct: 7, unsure: 6, meaning: 5, event: 4.5, link: 4, otherAway: 3, linkEvent: 2, base: 1 };
 
-export async function build(db, sceneText, budget, count, chat = null, _boundary, { semantic = new Set(), hubs = [], dedupe = false, select = null } = {}) {
+export async function build(db, sceneText, budget, count, chat = null, _boundary, { semantic = new Set(), hubs = [], dedupe = false, select = null, useEnglish=false,translate=null } = {}) {
   if(db.dictionary?.length) sceneText=canonical({text:sceneText},db.dictionary).text;
   const tl = chat && clock(db, chat), sceneSkip = !chat && findSkip(sceneText);
   const flat = norm(sceneText), raw = sceneText.toLowerCase(), log = [];
@@ -622,6 +640,7 @@ export async function build(db, sceneText, budget, count, chat = null, _boundary
       ? f.who+' · 최종 위치 '+f.place+' ('+(state.days?describeDays(state.days)+' 전':'이전 장면')+' · 현재 미확인)' : lineOf(f, state);
   }
   if(select)await prioritize(rows,chat,select,log);
+  if(useEnglish)for(const r of rows)if(r.rank)r.line=english(r.f,r.state)||r.line
   const rule=secrecy(db.secrecy);
   if(rule){
     const origin={key:'비밀 유지',pin:true};
@@ -639,6 +658,11 @@ export async function build(db, sceneText, budget, count, chat = null, _boundary
     if (i && used > budget - 8) { part.forEach(r => r.over = true); continue; }
     const sizes = await Promise.all(part.map(async r => r.rank===11 ? (await count(HEADER+'\n'+r.line))-used : count('\n' + r.line)));
     part.forEach((r, n) => { r.size = sizes[n]; if (used + r.size <= (r.npc || r.rank>=RANK.now || r.destination || r.f.role==='근무지' && r.via || r.f.type==='인지' || r.f.role==='인지' ? budget : target)) { used += r.size; picked.push(r); } else r.over = true; });
+  }
+  if(translate){
+    const legacy=picked.filter(r=>!r.f.en)
+    const lines=await translate(legacy.map(r=>r.line))
+    legacy.forEach((r,i)=>r.line=lines[i]||r.line)
   }
   const text = () => picked.length ? HEADER + '\n' + picked.map(r => r.line).join('\n') : '';
   let prompt = text(), tokens = prompt ? await count(prompt) : 0;
@@ -667,7 +691,7 @@ export function relevantFacts(db, chat, ids) {
     const keys = uniq([f.who, f.place, ...f.links]).map(norm);
     const near = keys.some(k => [k, ...(map.get(k) || [])].some(x => mentions(x, raw, flat)));
     if (near || tracked(f) || (['현재', '부재', '일정'].includes(f.type) && status(f, chat, tl).state !== 'stale')) {
-      full.push(Object.fromEntries(Object.entries({ ref:refOf(f), key: f.key, phase:f.phase, type: f.type, who: f.who, role: f.role === '기타' ? '' : f.role, place: f.place, text: f.text }).filter(([, v]) => v)));
+      full.push(Object.fromEntries(Object.entries({ ref:refOf(f),personId:f.personId,targetId:f.targetId,relationType:f.relationType,direction:f.direction, key: f.key, phase:f.phase, type: f.type, who: f.who, role: f.role === '기타' ? '' : f.role, place: f.place, text: f.text }).filter(([, v]) => v)));
     } else for (const n of [f.who, f.place]) if (n) names.add(n);
   }
   return { existing: full, names: [...names].slice(0, 80) };
@@ -743,13 +767,13 @@ export function duplicates(db) {
 export function combine(db, a, b) {
   const keep = db.facts.find(f => f.key === a), gone = db.facts.find(f => f.key === b);
   keep.links = uniq([...keep.links, ...gone.links]);
-  delete keep.proof; delete keep.source; delete keep.prev;
+  delete keep.proof; delete keep.source; keep.prev=[...(keep.prev||[]),version(gone),...(gone.prev||[])];
   keep.pin ||= gone.pin; keep.lock ||= gone.lock;
   db.facts = db.facts.filter(f => f !== gone);
 }
 export function exportData(db) {
-  const drop = ['proof', 'source', 'at', 'atProof', 'prev', 'stale'];
-  return { format: 'as-is', version: 1, dictionary:db.dictionary||[], facts: db.facts.map(f => Object.fromEntries(Object.entries(f).filter(([k]) => !drop.includes(k)))), blocked: db.blocked, tombs: db.tombs || [] };
+  db=normalize(structuredClone(db));const drop = ['proof', 'source', 'at', 'atProof', 'stale'];
+  return { format: 'as-is', version: 1,schemaVersion:2,history:db.history||[],records:db.facts.map(record), dictionary:db.dictionary||[], facts: db.facts.map(f => Object.fromEntries(Object.entries(f).filter(([k]) => !drop.includes(k)))), blocked: db.blocked, tombs: db.tombs || [] };
 }
 export function importData(db, data, chat) {
   if (data?.format !== 'as-is' || !Array.isArray(data.facts)) throw Error('As Is 내보내기 파일이 아닙니다');
@@ -760,16 +784,21 @@ export function importData(db, data, chat) {
   next.dictionary=[...names];
   for (const f of data.facts) {
     const entry = clean(f);
-    if(entry&&field(f.history?.quote))entry.history=Object.fromEntries(['kind','book','uid','title','date','when','quote'].map(k=>[k,field(f.history[k])]));
-    if(entry) canonical(entry,next.dictionary);
+    if(entry&&field(f.history?.quote))entry.history=Object.fromEntries(['kind','book','uid','title','date','when','quote','detail'].map(k=>[k,field(f.history[k])]));
+    if(entry){
+      entry.personId=field(f.personId)||null;entry.targetId=field(f.targetId)||null;entry.target=field(f.target)||null
+      if(Array.isArray(f.prev))entry.prev=f.prev.filter(x=>field(x?.text)).map(x=>({...version(x),source:undefined,proof:undefined,at:undefined,atProof:undefined}))
+      canonical(entry,next.dictionary)
+    }
     if (!entry || locate(next, entry)) { skipped++; continue; }
     if (['card','lore'].includes(f.origin)) entry.origin = f.origin;
     else if (last >= 0) Object.assign(entry, { at: last, atProof: stamp(chat[last]) });
     next.facts.push({ ...entry, pin: !!f.pin, lock: !!f.lock }); added++;
   }
+  if(added&&Array.isArray(data.history))next.history=[...(next.history||[]),...data.history.filter(h=>Array.isArray(h?.changes))];
   for (const id of Array.isArray(data.blocked) ? data.blocked : []) if (typeof id === 'string' && !next.blocked.includes(id)) next.blocked.push(id);
   for (const t of Array.isArray(data.tombs) ? data.tombs : []) if (field(t?.id) && field(t?.text)) (next.tombs ??= []).push({ id: t.id, who: field(t.who), text: t.text, pair:field(t.pair) });
-  Object.defineProperty(next, 'report', { value: { added, skipped }, enumerable: false });
+  normalize(next);Object.defineProperty(next, 'report', { value: { added, skipped }, enumerable: false });
   return next;
 }
 

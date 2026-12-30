@@ -22,7 +22,7 @@ assert.equal((await preview('안녕')).tokens,0);
 d.secrecy={enabled:true,...packRule};
 const secret=await preview('퀼렛 주민이 처음 보는 관광객에게 다가갔다.');
 assert.equal(secret.prompt,rulePrompt(d.secrecy));
-for(const word of ['암시','확인','발설','일반 퀼렛','청자 전원','셰이프시프터끼리만'])assert.ok(secret.prompt.includes(word));
+for(const word of ['hint','confirm','reveal','일반 퀼렛','every listener','셰이프시프터끼리만'])assert.ok(secret.prompt.includes(word));
 assert.equal((await preview('안녕',secret.tokens)).tokens,secret.tokens);
 assert.equal((await preview('안녕',10)).missing[0].key,'비밀 유지');
 d.secrecy.enabled=false;

@@ -1,10 +1,6 @@
-import {findDate} from './time.js?v=0905';
-import {stamp as readClock} from './engine.js?v=0905';
+import {findDate} from './time.js?v=0907';
+import {stamp as readClock} from './engine.js?v=0907';
 
-export const instructions = [
- 'latestScene은 채팅 최신 시점 참고용이다. 과거 메시지에 소급하지 말고 각 메시지의 scene과 date를 기준으로 내일·모레·다음 주를 절대 날짜로 기록한다. previousScene과 장소와 시간 변화를 비교하되 등장하지 않은 사람의 위치를 추정하지 않는다.',
- '인물의 지속 설정과 일정은 반드시 다른 changes 항목으로 분리한다. 일정은 type 일정, role 기타, phase 예정, due는 근거 날짜부터 남은 일수. 이미 끝난 면접 등 후속 사실은 기존 일정의 ref를 그대로 복사하고 phase 완료, source, quote를 넣는다. quote는 해당 메시지 원문에서 발췌한다. 날짜 경과나 최신 장소만으로 완료를 추정하지 않는다. 각 미결 항목을 점검한다. ref는 기존 기억 변경에만 사용한다.'
-].join('\n');
 
 const iso=d=>d.toISOString().slice(0,10);
 export function readScene(m,id){
@@ -66,13 +62,13 @@ export function splitPlans(db,chat,candidates=[...db.facts]){
   if(!plans.length)continue;
   const rest=parts.filter(s=>!plans.includes(s)).join(', '), before=f.text;
   const date=latest(chat,f.source)?.date;
-  if(rest)f.text=rest;
+  if(rest){f.text=rest;f.en=null}
   for(const [i,s] of plans.entries()){
    const topic=s.match(action)[0], key=(f.who||f.key)+' '+topic;
    const text=absolute(s,date);
    const when=text.match(/\d{4}-\d\d-\d\d/)?.[0];
    const due=date&&when?(Date.parse(when)-Date.parse(date))/86400000:undefined;
-   const item={...f,type:'일정',role:'기타',phase:'예정',text,due:due>=0?due:undefined,links:[...new Set([...f.links,topic])]};
+   const item={...f,en:null,type:'일정',role:'기타',phase:'예정',text,due:due>=0?due:undefined,links:[...new Set([...f.links,topic])]};
    if(!rest&&!i)Object.assign(f,item);
    else {
     delete item.prev;delete item.pin;item.key=key;
