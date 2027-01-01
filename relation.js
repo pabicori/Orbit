@@ -1,4 +1,4 @@
-import {matchesQuote,narration} from './scene.js?v=0910'
+import {matchesQuote,narration} from './scene.js?v=0911'
 const norm=s=>String(s||'').normalize('NFKC').toLowerCase().trim().replace(/\s+/g,' ');
 export function pair(f){
  if(f?.role!=='관계'||!f.who)return '';
@@ -13,7 +13,8 @@ const escape=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
 export function relationLike(f){
  return f.role==='관계'||['관계','가족'].includes(f.impact)||['설정','인물'].includes(f.type)&&/인물 관계|가족관계|연인|친구|남매|쌍둥이|부부|형제|자매|친족|사촌|배우자|아내|남편|약혼자|아버지|어머니|남동생|여동생|의 (?:딸|아들|형|오빠|누나|언니|동생)|\b(?:friends?|siblings?|wife|husband|boyfriend|girlfriend|sister|brother|mother|father)\b/i.test(f.text)&&['기타','인물 별칭'].includes(f.role);
 }
-const keyOf={아버지:'father',아빠:'father',어머니:'mother',엄마:'mother',부모:'parent',아들:'son',딸:'daughter',자녀:'child',양아버지:'adoptive_father',양어머니:'adoptive_mother',양자:'adopted_son',양녀:'adopted_daughter',형:'older_brother_m',오빠:'older_brother_f',누나:'older_sister_m',언니:'older_sister_f',남동생:'younger_brother',여동생:'younger_sister',동생:'sibling',형제:'sibling',자매:'sibling',남매:'sibling',쌍둥이:'sibling','남매·형제자매':'sibling','남자 형제':'sibling','여자 형제':'sibling',배우자:'spouse',부부:'spouse','결혼한 사이':'spouse',남편:'husband',아내:'wife',연인:'partner',여자친구:'partner',남자친구:'partner',파트너:'partner',친구:'friend',절친:'friend',소꿉친구:'friend',동료:'colleague','직장 동료':'colleague',상사:'boss',부하:'subordinate',보호자:'guardian',피보호자:'ward',적대:'enemy'}
+/** 원문 표현 → 관계 종류 */
+export const keyOf={아버지:'father',아빠:'father',어머니:'mother',엄마:'mother',부모:'parent',아들:'son',딸:'daughter',자녀:'child',양아버지:'adoptive_father',양어머니:'adoptive_mother',양자:'adopted_son',양녀:'adopted_daughter',형:'older_brother_m',오빠:'older_brother_f',누나:'older_sister_m',언니:'older_sister_f',남동생:'younger_brother',여동생:'younger_sister',동생:'sibling',형제:'sibling',자매:'sibling',남매:'sibling',쌍둥이:'sibling','남매·형제자매':'sibling','남자 형제':'sibling','여자 형제':'sibling',배우자:'spouse',부부:'spouse','결혼한 사이':'spouse',남편:'husband',아내:'wife',연인:'partner',여자친구:'partner',남자친구:'partner',파트너:'partner',친구:'friend',절친:'friend',소꿉친구:'friend',동료:'colleague','직장 동료':'colleague',상사:'boss',부하:'subordinate',보호자:'guardian',피보호자:'ward',적대:'enemy'}
 const both=['friend','spouse','partner','colleague','enemy','sibling']
 // 부정, 가정, 비유, 끝난 관계, 속임수는 자동 저장하지 않는다.
 const doubt=/아니|않|아닌|아닐|없|처럼|듯|같은|만약|(?<!친)척|꿈|였던|이던|되고|(?:^|\s)전\s?(?:남편|아내|여자친구|남자친구|연인)|헤어|이혼|소문|가짜|행세|위장|변장|착각|오해|오인|속이|속여|여겼|여기|알려|옛|예전|한때|과거|라고|라면|될|[?？]|\b(?:not|never|no|maybe|perhaps|possibly|like|if|ex|former|formerly|once|used|pretend\w*|fake|would|could|might|rumou?rs?|thought|claims?|claimed|says?|said|dream\w*)\b|n['’]t\b/i

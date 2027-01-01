@@ -287,3 +287,4 @@ button#asis-badge[hidden]{display:none!important}
 #asis .person-more>summary{padding:12px 16px;color:var(--key);font-size:14px}
 #asis .person-more .rel-body{overflow-wrap:anywhere}
 @media(min-width:620px){#asis .person-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+#asis .rel-panel>section{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:0;border:0;background:none}

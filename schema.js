@@ -1,4 +1,4 @@
-import {family,relationKeys,peer,relation} from './people.js?v=0910'
+import {family,relationKeys,peer,relation} from './people.js?v=0911'
 const map=(keys,labels)=>Object.fromEntries(keys.split(' ').map((k,i)=>[k,labels.split('|')[i]]))
 const types=map('current absence person place setting knowledge schedule event','현재|부재|인물|장소|설정|인지|일정|사건')
 const roles=map('age birthday birthplace past_relation workplace residence location absence affiliation occupation employment duties hours career relation knowledge place_alias alias other','나이|생년월일|출신지|과거 관계|근무지|거주지|현 위치|부재|소속|직업|고용 상태|담당 업무|근무 시간|경력|관계|인지|장소 별칭|인물 별칭|기타')
@@ -87,12 +87,15 @@ export function normalize(db){
   f.personId=register(f.who)
   f.target=['관계','과거 관계'].includes(f.role)?peer(f)||null:null
   f.targetId=register(f.target)
-  const label=f.target&&(relation({...f,relationType:null})||family.find(x=>f.text===x||f.text===f.who+' · '+f.target+' — '+x))
-  f.relationType=f.target?(Object.hasOwn(relations,f.relationType)?f.relationType:reverse(relations,label)):null
+  const label=f.target&&(relation(f)||family.find(x=>f.text===x||f.text===f.who+' · '+f.target+' — '+x))
+  const before=f.relationType,found=reverse(relations,label)
+  f.relationType=f.target?found||(Object.hasOwn(relations,before)?before:null):null
+  // 종류를 바로잡았으면 옛 영문도 고친다. 그대로 두면 주입에서 관계가 뒤집힌다.
+  if(f.role==='관계'&&found&&found!==before){const say=found.replace(/_[mf]$/,'').replaceAll('_',' ');if(!str(f.en)?.toLowerCase().includes(say))f.en=say+' of '+f.target}
   f.direction=f.relationType?(mutual.includes(f.relationType)?'mutual':'subject_to_target'):null
   f.en=str(f.en)
  }
- db.schemaVersion=2
+ db.schemaVersion=2;db.kinChecked=1
  return db
 }
 export function record(f){

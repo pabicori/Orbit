@@ -1,4 +1,4 @@
-import {pair} from './relation.js?v=0910'
+import {pair,keyOf} from './relation.js?v=0911'
 export const basic=['나이','생년월일','출신지']
 export const categories=[...basic,'직업','소속','근무지','거주지','과거 관계']
 export const family=['아버지','어머니','부모','아들','딸','자녀','양아버지','양어머니','양자','양녀','형제자매','형','오빠','누나','언니','남동생','여동생','배우자','남편','아내','연인','친구','동료','상사','부하','보호자','피보호자','적대','할아버지','할머니','조부모','손자','손녀','손주']
@@ -11,19 +11,21 @@ export function peer(f){
  if(!pair({...f,role:'관계'}))return ''
  return f.links.find(n=>clean(n)!==clean(f.who))||''
 }
-export function relation(f){
- const b=peer(f),a=f.who
- if(!b)return ''
- if(f.direction&&f.relationType){
-  const i=relationKeys.indexOf(f.relationType)
-  if(i>=0)return family[i]
- }
- const t=clean(f.text).replace(/[.。]$/,'').replace(/(?:입니다|이다)$/,'')
- for(const label of family){
-  const target=clean(b)+'의 '+label
-  if(t===target||['은','는','이','가'].some(j=>t===clean(a)+j+' '+target))return label
- }
+const canon=word=>family.includes(word)?word:family[relationKeys.indexOf(keyOf[word])]||''
+const kinGroup=label=>[parents,children,siblings,['배우자','남편','아내'],['할아버지','할머니','조부모'],['손자','손녀','손주']].findIndex(g=>g.includes(label))
+// "Blake의 아빠", "Hunter는 Blake의 아빠이다", "Hunter · Blake — 친구"에서 관계를 읽는다.
+function stated(f,b){
+ const t=clean(f.text).replace(/[.。]$/,'').replace(/(?:입니다|이다)$/,''),a=clean(f.who),B=clean(b)
+ for(const lead of [B+'의 ',...['은','는','이','가'].map(j=>a+j+' '+B+'의 '),a+' · '+B+' — ',B+' · '+a+' — '])if(t.startsWith(lead)){const label=canon(t.slice(lead.length).trim());if(label)return label}
  return ''
+}
+/** 첫 인물이 상대에게 어떤 사람인지. 저장된 종류가 문장과 어긋나면 화면에 보이는 문장을 따른다. */
+export function relation(f){
+ const b=peer(f)
+ if(!b)return ''
+ const typed=f.direction&&f.relationType?family[relationKeys.indexOf(f.relationType)]||'':'',said=stated(f,b)
+ if(!said||!typed)return said||typed
+ return said===typed||kinGroup(said)>=0&&kinGroup(said)===kinGroup(typed)?typed:said
 }
 export function section(f,name){
  if(f.role==='과거 관계')return '과거 관계'

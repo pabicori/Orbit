@@ -273,7 +273,7 @@ Element.prototype.querySelector=()=>null;
 Element.prototype.addEventListener=()=>{};
 Element.prototype.replaceChildren=function(...nodes){this.children=nodes};
 Element.prototype.all=function(){return this.children.flatMap(e=>e instanceof Element?[e,...e.all()]:[])};
-const schedule=await import('./schedule.js?v=0910');
+const schedule=await import('./schedule.js?v=0911');
 await click('Orbit · 기억과 일정');await click('일정');
 assert.ok(dlg.open);
 const panel=dlg.children.at(-1);

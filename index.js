@@ -1,20 +1,20 @@
-import * as people from './people.js?v=0910';
-import * as archive from './history.js?v=0910';
-import * as schedule from './schedule.js?v=0910';
-import {forkWorld,restoreBranch} from './branch.js?v=0910';
-import {pair} from './relation.js?v=0910';
-import {selectPrompt,profileRoles} from './npc.js?v=0910';
-import {payload,COLLECT,CARD,REVIEW} from './collection.js?v=0910';
-import {persist} from './storage.js?v=0910';
-import {readable,copyLegacy,fromCompanion} from "./policy.js?v=0910";
-import {latest} from './scene.js?v=0910';
-import * as sheet from './sheet.js?v=0910';
-import * as charm from './charm.js?v=0910';
-import {closed,tracked,phases,rename} from './lifecycle.js?v=0910';
-import * as jev from './jev.js?v=0910';
-import * as core from './core.js?v=0910';
-import { JUDGE, retryHint } from './prompts.js?v=0910';
-import { embedSource, syncIndex, searchIndex, dropIndex } from './search.js?v=0910';
+import * as people from './people.js?v=0911';
+import * as archive from './history.js?v=0911';
+import * as schedule from './schedule.js?v=0911';
+import {forkWorld,restoreBranch} from './branch.js?v=0911';
+import {pair} from './relation.js?v=0911';
+import {selectPrompt,profileRoles} from './npc.js?v=0911';
+import {payload,COLLECT,CARD,REVIEW} from './collection.js?v=0911';
+import {persist} from './storage.js?v=0911';
+import {readable,copyLegacy,fromCompanion} from "./policy.js?v=0911";
+import {latest} from './scene.js?v=0911';
+import * as sheet from './sheet.js?v=0911';
+import * as charm from './charm.js?v=0911';
+import {closed,tracked,phases,rename} from './lifecycle.js?v=0911';
+import * as jev from './jev.js?v=0911';
+import * as core from './core.js?v=0911';
+import { JUDGE, retryHint } from './prompts.js?v=0911';
+import { embedSource, syncIndex, searchIndex, dropIndex } from './search.js?v=0911';
 
 const { roles, types, slot, invalid, fresh, stamp, status: stateOf, describeDays } = core;
 const ctx = () => SillyTavern.getContext(), c = ctx();
@@ -31,8 +31,8 @@ if(!opts.keySpace){
 }
 jev.configure(opts.keySpace);
 const drafts=new Map();
-import * as schema from './schema.js?v=0910'
-const db = () => {const d=ctx().chatMetadata.asIsNext??fresh();return d.schemaVersion===2?d:schema.normalize(d)};
+import * as schema from './schema.js?v=0911'
+const db = () => {const d=ctx().chatMetadata.asIsNext??fresh();return d.schemaVersion===2&&d.kinChecked?d:schema.normalize(d)};
 const id = () => ctx().getCurrentChatId();
 const $ = s => document.querySelector(s);
 const pending = () => core.pending(db(), ctx().chat,opts.includeHidden);
@@ -251,7 +251,7 @@ schedule.hooks.error=e=>{status=e.message||String(e);toastr.error(status,'Orbit'
 
 /* ───────── 비용 기록 · 채팅별, 추정치 ───────── */
 
-import * as translation from './translation.js?v=0910'
+import * as translation from './translation.js?v=0911'
 const WAIT=4000; // 번역 때문에 답변을 미루는 최대 시간
 async function translateLines(meta,lines,active,wait=WAIT){
  const send=active&&opts.profile&&meta===ctx().chatMetadata?async items=>{
@@ -463,7 +463,7 @@ const stop = () => { stopAll = true; stopper?.abort(); };
 
 /* ───────── 캐릭터·페르소나 분석 ───────── */
 
-import {fields,batches as cardBatches} from './card-fields.js?v=0910'
+import {fields,batches as cardBatches} from './card-fields.js?v=0911'
 async function cards(full=false) {
   const x = ctx(), group = x.groupId && x.groups?.find(g => g.id === x.groupId);
   if (group) await x.unshallowGroupMembers?.(x.groupId); else if (x.characterId !== undefined) await x.unshallowCharacter?.(x.characterId);

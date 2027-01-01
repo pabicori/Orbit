@@ -1,4 +1,4 @@
-import {read} from './reply.js?v=0910'
+import {read} from './reply.js?v=0911'
 const zones=new Map(),formatters=new Map();
 export function zone(v,f='Asia/Seoul'){if(typeof v!=='string'||!v)return f;if(zones.has(v))return zones.get(v)||f;try{new Intl.DateTimeFormat('en',{timeZone:v});zones.set(v,v);return v;}catch{zones.set(v,null);return f;}}
 const clock=(v,f)=>typeof v==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v)?v:f;

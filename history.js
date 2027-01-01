@@ -1,9 +1,9 @@
-import {matchesQuote} from './scene.js?v=0910'
-import {pair} from './relation.js?v=0910'
-import {plan} from './charm.js?v=0910'
-import {categories,family} from './people.js?v=0910'
+import {matchesQuote} from './scene.js?v=0911'
+import {pair} from './relation.js?v=0911'
+import {plan} from './charm.js?v=0911'
+import {categories,family} from './people.js?v=0911'
 export const kinds=[...categories,'과거 사건','인물 관계','과거 경험','배경 설정','중요 사실','연대기']
-export {loreRules as instruction} from './schema.js?v=0910'
+export {loreRules as instruction} from './schema.js?v=0911'
 const str=x=>typeof x==='string'?x.trim():''
 const norm=x=>str(x).normalize('NFKC').toLowerCase().replace(/[\p{P}\s]/gu,'')
 export function validDate(s){
