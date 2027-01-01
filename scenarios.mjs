@@ -75,7 +75,9 @@ await test('T04 시간 스킵 뒤 귀국·체류 모두 단정하지 않고 주�
   const chat = [say('아버지는 일본에 있고 내일 귀국할 예정이다. 본가는 성북동이다.'), say('세 달 뒤 본가에서 아버지를 떠올렸다', true)];
   const db = merge(fresh(), chat, [0], reply([{ ...father, due: 1 }, fact({ key: '아버지 귀국', type: '일정', who: '아버지', text: '귀국 예정', links: ['아버지'], due: 1, source: 0 }), fact({ key: '본가 주소', type: '장소', place: '본가', text: '성북동', links: ['본가'], source: 0 })]));
   const p = (await prompt(db, chat)).prompt;
-  assert.match(p, /일본 출장 중 \(약 3달 전 확인 · 현재 미확인\)/); assert.match(p, /귀국 예정 \(약 3달 전 확인 · 현재 미확인\)/); assert.match(p, /본가 — 성북동/);
+  assert.match(p, /일본 출장 중 \(약 3달 전 확인 · 현재 미확인\)/); assert.match(p, /본가 — 성북동/);
+  // preview.10: 결과 없이 오래 지난 예정은 접고, 부재는 계속 미확인으로 알린다.
+  assert.doesNotMatch(p, /귀국 예정/);
   // 기간이 남은 부재는 짧은 스킵 뒤에도 유효하다.
   const trip = merge(fresh(), chat, [0], reply([{ ...father, due: 14 }])), soon = [chat[0], say('사흘 뒤, 아버지에게 전화했다', true)];
   assert.equal(status(trip.facts[0], soon, clock(trip, soon)).state, 'ok');

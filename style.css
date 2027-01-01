@@ -67,6 +67,8 @@ color:var(--ink);background:var(--paper);font-family:var(--asis-kwc-family,var(-
 #asis .group{display:block;padding:0;overflow:hidden}
 #asis .group>summary{padding:10px 16px}
 #asis .group>details{width:auto;margin:0 16px 12px}
+#asis .group>small{margin:0;padding:0 16px 10px}
+#asis .group>section{margin:0;padding:0 16px 14px;border:0;border-radius:0;background:none}
 #asis details.group>article{margin:0;border:0;border-top:1px solid var(--line);border-radius:0;background:none}
 #asis .fact-actions{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px;margin-top:4px}
 #asis .fact-actions button{padding-inline:4px;font-size:clamp(12.5px,3.35vw,14px)}

@@ -1,8 +1,9 @@
-import {pair} from './relation.js?v=0907'
-import {plan} from './charm.js?v=0907'
-import {categories,family} from './people.js?v=0907'
+import {matchesQuote} from './scene.js?v=0910'
+import {pair} from './relation.js?v=0910'
+import {plan} from './charm.js?v=0910'
+import {categories,family} from './people.js?v=0910'
 export const kinds=[...categories,'과거 사건','인물 관계','과거 경험','배경 설정','중요 사실','연대기']
-export {loreRules as instruction} from './schema.js?v=0907'
+export {loreRules as instruction} from './schema.js?v=0910'
 const str=x=>typeof x==='string'?x.trim():''
 const norm=x=>str(x).normalize('NFKC').toLowerCase().replace(/[\p{P}\s]/gu,'')
 export function validDate(s){
@@ -39,8 +40,11 @@ export function candidates(data,entries){
  if(!Array.isArray(data?.items))throw Error('추출 결과 목록을 읽지 못했어요.')
  const rows=[]
  for(const x of data.items){
-  const src=Number.isInteger(x?.id)&&entries[x.id],quote=str(x?.quote)
-  if(!src||!quote||!src.content.includes(quote)||!str(x.text)||!kinds.includes(x.kind))continue
+  const quote=str(x?.quote),has=e=>!!e&&matchesQuote(e.content,quote)
+  // 번호가 틀려도 인용이 한 자료에만 있으면 그 자료로 본다.
+  let src=Number.isInteger(x?.id)&&entries[x.id]
+  if(quote&&!has(src)){const hits=entries.filter(has);src=hits.length===1?hits[0]:null}
+  if(!src||!quote||!str(x.text)||!kinds.includes(x.kind))continue
   const people=[...new Set((Array.isArray(x.people)?x.people:[]).map(str).filter(Boolean))]
   const {book,uid,title}=src
   rows.push({detail:str(x.detail),en:str(x.en)||null,initial:[x.text,people[0],people[1],x.relation||'',x.kind].join('|'),relation:family.includes(x.relation)?x.relation:'',kind:x.kind,title:str(x.title)||str(x.text).slice(0,36),text:str(x.text),people:people.join(', '),when:str(x.when),date:dated(x.date,quote),source:{book,uid,title,quote},approved:false})

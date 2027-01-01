@@ -1,5 +1,5 @@
-import {findDate} from './time.js?v=0907';
-import {stamp as readClock} from './engine.js?v=0907';
+import {findDate} from './time.js?v=0910';
+import {stamp as readClock} from './engine.js?v=0910';
 
 
 const iso=d=>d.toISOString().slice(0,10);
@@ -81,8 +81,23 @@ export function splitPlans(db,chat,candidates=[...db.facts]){
  }
  return changes;
 }
+// 조사만 다른 인용은 같은 문장으로 본다. 주어와 목적어 조사는 서로 바꾸지 않는다.
+const stem=w=>w.replace(/(?:은|는|이|가)$/,'~s').replace(/(?:을|를)$/,'~o').replace(/(?:이랑|랑|와|과)$/,'~w')
+const words=s=>s.normalize('NFKC').replace(/[\p{P}\p{S}]/gu,' ').trim().split(/\s+/).filter(Boolean).map(stem)
 export function matchesQuote(raw,quote){
- const compact=s=>s.normalize('NFKC').replace(/[\s\p{P}]/gu,'');
- const q=compact(quote);
- return !!q && (raw.includes(quote)||q.length>=3&&compact(raw).includes(q));
+ if(!raw||!quote)return false
+ const compact=s=>s.normalize('NFKC').replace(/[\s\p{P}]/gu,'')
+ const q=compact(quote),source=compact(raw)
+ if(!q)return false
+ if(raw.includes(quote)||q.length>=3&&source.includes(q))return true
+ // 가운데를 ... 으로 줄인 인용은 조각이 순서대로 있어야 한다.
+ const parts=quote.split(/\.{3,}|…+/).map(compact).filter(Boolean)
+ if(parts.length>1){
+  let at=0
+  return parts.every(p=>{const i=p.length>=2?source.indexOf(p,at):-1;at=i+p.length;return i>=0})&&parts.join('').length>=8
+ }
+ const a=words(quote),b=words(raw)
+ return a.length>=3&&b.some((_,i)=>a.every((w,n)=>b[i+n]===w))
 }
+/** 따옴표 속 대사를 뺀 서술 */
+export const narration=raw=>String(raw||'').replace(/["“”][^"“”\n]*["“”]|「[^」\n]*」|『[^』\n]*』/g,' ')

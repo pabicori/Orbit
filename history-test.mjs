@@ -3,7 +3,10 @@ import * as a from './history.js'
 import * as core from './core.js'
 const book={book:'학교',uid:'8',title:'졸업',content:'민지는 2019년에 졸업했다.'}
 const x={id:0,title:'졸업',text:book.content,people:['민지'],kind:'과거 사건',date:'2019',quote:book.content}
-const r=a.candidates({items:[x,{...x,quote:'오류'},{...x,id:2}]},[book])
+assert.equal(a.candidates({items:[{...x,quote:'오류'},{...x,id:2,quote:'오류'}]},[book]).length,0)
+// 번호가 틀려도 인용이 한 자료에만 있으면 검토 후보로 남긴다.
+assert.equal(a.candidates({items:[{...x,id:2}]},[book])[0].source.uid,'8')
+const r=a.candidates({items:[x]},[book])
 assert.equal(r.length,1)
 assert.equal(r[0].approved,false)
 const m=core.fresh(),one=a.prepare(m,[...r,...r])

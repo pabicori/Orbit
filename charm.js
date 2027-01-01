@@ -1,5 +1,5 @@
 // Read-only CHARM migration. No imports from the other extension.
-import {slot,hashText} from './core.js?v=0907';
+import {slot,hashText} from './core.js?v=0910';
 const list=x=>Array.isArray(x)?x:[];
 const str=x=>typeof x==='string'?x.trim():'';
 const norm=x=>str(x).toLowerCase().replace(/\s+/g,'');
@@ -102,7 +102,7 @@ export function plan(db,rows){
  normalize(next);return {next,added,skipped};
 }
 
-import {common,normalize} from './schema.js?v=0907'
+import {common,normalize} from './schema.js?v=0910'
 export const classifyPrompt=common+' Classify only explicit durable workplace, residence, affiliation or knowledge facts. Use source item id. Never infer presence or absence.'
 export function suggestions(data,items,branch){
  if(!Array.isArray(data?.items))throw Error('분류 응답 형식 오류');

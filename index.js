@@ -1,25 +1,25 @@
-import * as people from './people.js?v=0907';
-import * as archive from './history.js?v=0907';
-import * as schedule from './schedule.js?v=0907';
-import {forkWorld,restoreBranch} from './branch.js?v=0907';
-import {pair} from './relation.js?v=0907';
-import {selectPrompt,profileRoles} from './npc.js?v=0907';
-import {payload,COLLECT,CARD,REVIEW} from './collection.js?v=0907';
-import {persist} from './storage.js?v=0907';
-import {readable,copyLegacy,fromCompanion} from "./policy.js?v=0907";
-import {latest} from './scene.js?v=0907';
-import * as sheet from './sheet.js?v=0907';
-import * as charm from './charm.js?v=0907';
-import {closed,tracked,phases,rename} from './lifecycle.js?v=0907';
-import * as jev from './jev.js?v=0907';
-import * as core from './core.js?v=0907';
-import { JUDGE, retryHint } from './prompts.js?v=0907';
-import { embedSource, syncIndex, searchIndex, dropIndex } from './search.js?v=0907';
+import * as people from './people.js?v=0910';
+import * as archive from './history.js?v=0910';
+import * as schedule from './schedule.js?v=0910';
+import {forkWorld,restoreBranch} from './branch.js?v=0910';
+import {pair} from './relation.js?v=0910';
+import {selectPrompt,profileRoles} from './npc.js?v=0910';
+import {payload,COLLECT,CARD,REVIEW} from './collection.js?v=0910';
+import {persist} from './storage.js?v=0910';
+import {readable,copyLegacy,fromCompanion} from "./policy.js?v=0910";
+import {latest} from './scene.js?v=0910';
+import * as sheet from './sheet.js?v=0910';
+import * as charm from './charm.js?v=0910';
+import {closed,tracked,phases,rename} from './lifecycle.js?v=0910';
+import * as jev from './jev.js?v=0910';
+import * as core from './core.js?v=0910';
+import { JUDGE, retryHint } from './prompts.js?v=0910';
+import { embedSource, syncIndex, searchIndex, dropIndex } from './search.js?v=0910';
 
 const { roles, types, slot, invalid, fresh, stamp, status: stateOf, describeDays } = core;
 const ctx = () => SillyTavern.getContext(), c = ctx();
 const DEFAULTS = {
-  auto: false, deleteWithSource:true, skip: true, approval:"balanced", includeHidden:false, hideBadge:false, hideBar:false, step: 20, budget: 300, reply: 3000, profile: '', reference: false,
+  auto: false, deleteWithSource:true, skip: true, approval:"balanced", includeHidden:false, hideBadge:false, hideBar:false, step: 20, budget: 300, fade: 7, reply: 3000, profile: '', reference: false,
   selectSource:false, screenNpc:false, dedupe: true, embed: false, embedMin: 0.35, judge: false, judgeProfile: '', judgeMode:'profile', jevThreshold:0.85, regen: false,
 };
 const opts = c.extensionSettings.asIsNext ??= {};
@@ -31,7 +31,7 @@ if(!opts.keySpace){
 }
 jev.configure(opts.keySpace);
 const drafts=new Map();
-import * as schema from './schema.js?v=0907'
+import * as schema from './schema.js?v=0910'
 const db = () => {const d=ctx().chatMetadata.asIsNext??fresh();return d.schemaVersion===2?d:schema.normalize(d)};
 const id = () => ctx().getCurrentChatId();
 const $ = s => document.querySelector(s);
@@ -183,6 +183,12 @@ function open(to) {
   render(); dlg.focus?.({ preventScroll: true });
 }
 dlg.tabIndex=-1;dlg.setAttribute('aria-label','Orbit');
+// 화면을 다시 그리면 누른 버튼이 사라져 포커스가 본문으로 빠진다. 그때도 Esc로 닫는다.
+document.addEventListener?.('keydown',e=>{
+  if(e.key!=='Escape'||e.isComposing||!dlg.open||e.target!==document.body)return;
+  if([...document.querySelectorAll('dialog[open]')].some(d=>d!==dlg))return;
+  e.preventDefault();e.stopImmediatePropagation();dlg.close();
+},true);
 dlg.addEventListener?.('keydown',e=>{
   e.stopPropagation();
   if(e.key==='Escape'&&!e.isComposing){e.preventDefault();dlg.close();return}
@@ -245,15 +251,31 @@ schedule.hooks.error=e=>{status=e.message||String(e);toastr.error(status,'Orbit'
 
 /* ───────── 비용 기록 · 채팅별, 추정치 ───────── */
 
-import * as translation from './translation.js?v=0907'
-async function translateLines(meta,lines,active){
+import * as translation from './translation.js?v=0910'
+const WAIT=4000; // 번역 때문에 답변을 미루는 최대 시간
+async function translateLines(meta,lines,active,wait=WAIT){
  const send=active&&opts.profile&&meta===ctx().chatMetadata?async items=>{
    const raw=await ask('영문 변환',opts.profile,translation.instruction,items,2400,AbortSignal.timeout?.(30000))
    return core.parseReply(raw).items
  }:null
- try{return await translation.translate(meta,lines,send)}
- catch(e){console.warn('Orbit translation',e);return lines}
+ return translation.translate(meta,lines,send,wait)
 }
+/** 끝난 번역을 기억에 옮겨 적는다. 채팅이 저장될 때 함께 저장된다. */
+function adopt(){
+ const meta=ctx().chatMetadata,d=meta?.asIsNext;
+ for(const f of d?.facts||[]){const en=!f.en&&translation.known(meta,f.text);if(en&&en!==f.text)f.en=en}
+ if(d?.secrecy?.enabled)for(const t of core.untranslatedRule(d.secrecy)){const en=translation.known(meta,t);if(en)(d.secrecy.english??={})[t]=en}
+ schedule.adopt();
+}
+/** 직접 쓴 기억과 일정은 저장하자마자 뒤에서 번역해 다음 답변을 기다리게 하지 않는다. */
+function warm(){
+ const meta=ctx().chatMetadata,d=meta?.asIsNext;
+ if(!opts.profile||!id())return;
+ const texts=[...(d?.facts||[]).slice(-6).filter(f=>!f.en).map(f=>f.text),...core.untranslatedRule(d?.secrecy),...schedule.untranslated()].filter(t=>/[가-힣]/.test(t||''));
+ if(texts.length)translateLines(meta,texts,true,Infinity).then(()=>{if(meta===ctx().chatMetadata){adopt();schedule.update();return ctx().saveMetadata?.()}}).catch(e=>console.warn('Orbit translation',e));
+}
+schedule.hooks.saved=warm;
+schedule.hooks.english=t=>t?translation.known(ctx().chatMetadata,t):null;
 const KINDS = ['영문 변환','원문 선별', '수집', '카드 분석', '충돌 검사', 'Jev', '임베딩'];
 function log() { return ctx().chatMetadata.asIsNextLog ??= { usage: {}, flags: {} }; }
 async function spend(kind, input, output = '') {
@@ -296,7 +318,7 @@ function check() {
   if (busy || writing) throw Error('다른 작업을 처리하고 있어요');
 }
 async function edit(fn) {
-  check(); const next = structuredClone(db()); delete next.undo; fn(next); core.refreshStale(next, ctx().chat); if(!await save(next))throw Error("채팅 변경으로 저장을 확인하지 못했어요.");
+  check(); const next = structuredClone(db()); delete next.undo; fn(next); core.refreshStale(next, ctx().chat); if(!await save(next))throw Error("채팅 변경으로 저장을 확인하지 못했어요."); warm();
 }
 
 /* ───────── 주입 ───────── */
@@ -312,9 +334,12 @@ async function compute({ type = '', semantic = false } = {}) {
   let chat = x.chat;
   // 다시 만드는 답변은 버려질 내용이므로 장면 판단에서 뺀다.
   if (['swipe', 'regenerate'].includes(type) && chat.length && !chat.at(-1).is_user) chat = chat.slice(0, -1);
+  adopt();
   schedule.update(chat);
   const meta=x.chatMetadata
   const convert=lines=>translateLines(meta,lines,semantic)
+  // 기억을 고르는 동안 일정 번역도 함께 시작한다.
+  const plans=convert(schedule.untranslated(chat));
 
   const tl = core.clock(state, chat), { scene } = core.sceneFor(chat, tl);
   let near, trouble = '';
@@ -329,14 +354,12 @@ async function compute({ type = '', semantic = false } = {}) {
       return core.parseReply(await ask('원문 선별',opts.profile,selectPrompt,{scene:scene.slice(-1800),items},200,controller.signal));
     }finally{clearTimeout(timer);}
   }:null;
-  const result = await core.build(state, scene, opts.budget, t => x.getTokenCountAsync(t), chat, tl.boundary, { semantic: near, hubs: [x.name1], dedupe: opts.dedupe,select,useEnglish:true,translate:convert });
+  const result = await core.build(state, scene, opts.budget, t => x.getTokenCountAsync(t), chat, tl.boundary, { semantic: near, hubs: [x.name1], dedupe: opts.dedupe,select,useEnglish:true,translate:convert,fade:opts.fade });
   if (v !== version || key !== id()) return;
-  const rules=schedule.preview(chat)
-  if(rules){
-    const lines=await convert(rules.split('\n'))
-    if(v!==version||key!==id()||meta!==ctx().chatMetadata)return
-    if(rules===schedule.preview(chat))put('rp_schedule_v1',lines.join('\n'),0)
-  }
+  await plans;
+  if (v !== version || key !== id() || meta !== ctx().chatMetadata) return;
+  adopt();
+  schedule.update(chat);
   if (trouble) result.log.push('⚠ ' + trouble);
   result.log.unshift('확정 '+state.facts.length+'건 · 검토 대기 '+(state.held?.length||0)+'건 · 선택 '+result.picked.length+'건',
     near?'임베딩 일치 '+near.size+'건 · '+[...near].join(', '):semantic?'기본 검색':'미리보기 · 기본 검색');
@@ -378,7 +401,7 @@ const requestFor=(ids,state=db())=>payload(ctx(),opts,ids,state);
 async function screenChanges(raw,input,x,key){
   const holds=new Map();
   if(!opts.screenNpc||!['jev','nano'].includes(opts.judgeMode))return holds;
-  let data;try{data=core.parseReply(raw);}catch{return holds;}
+  let data;try{data=typeof raw==='string'?core.parseReply(raw):raw;}catch{return holds;}
   const items=[];
   for(const f of Array.isArray(data?.changes)?data.changes:[]){
     if(!f||!([...profileRoles,'인지','인물 별칭','장소 별칭'].includes(f.role)||closed(f)))continue;
@@ -408,9 +431,11 @@ async function collect(range, quiet = false) {
   busy = '#' + ids[0] + '–' + ids.at(-1) + ' 수집 중'; stopper = new AbortController(); refresh();
   try {
     const input=requestFor(ids,prev);
-    const raw = await ask('수집', opts.profile, COLLECT, input, opts.reply, stopper.signal);
+    const text = await ask('수집', opts.profile, COLLECT, input, opts.reply, stopper.signal);
     if(!same())throw Error('채팅 변경으로 수집 취소 · 다시 시도하세요');
     if(stopper.signal.aborted)throw Error('수집을 멈췄어요');
+    // 선별 검사와 저장이 같은 번호와 항목을 보도록 먼저 한 번 정리한다.
+    const raw=core.readReply(text,x.chat,ids);
     const holds=await screenChanges(raw,input,x,key);
     if (stopper.signal.aborted) throw Error('수집을 멈췄어요');
     if (!same()) throw Error('채팅 변경으로 수집 취소 · 다시 시도하세요');
@@ -418,9 +443,9 @@ async function collect(range, quiet = false) {
     delete next.collectionPaused;
     next.undo = { prev, batch };
     if (!await save(next)) return false;
-    status = '#' + ids[0] + '–' + ids.at(-1) + ' 완료 · 반영 ' + r.applied + (r.held ? ' · 확인 필요 ' + r.held : '') + (r.bad ? ' · 형식 오류 ' + r.bad : '');
+    status = '#' + ids[0] + '–' + ids.at(-1) + ' 완료 · 반영 ' + r.applied + (r.held ? ' · 확인 필요 ' + r.held : '') + (r.bad ? ' · 읽지 못함 ' + r.bad + ' (수집 이력에서 확인)' : '') + (r.cut != null ? ' · 답변이 잘려 #' + r.cut + '부터 다시 수집해요. 설정에서 응답 길이를 늘려 보세요' : '');
     status+=' · 검토함 '+(next.held?.length||0)+'건';
-    if (!quiet) toastr.success(status, 'Orbit');
+    if (!quiet) toastr[r.bad||r.cut!=null?'warning':'success'](status, 'Orbit');
     return true;
   } catch (e) {
     throw stopper?.signal.aborted && id() === key ? Error('수집을 멈췄어요') : e;
@@ -431,21 +456,22 @@ async function collectAll() {
   if (!n || needProfile()) return;
   if (!confirm('남은 메시지 ' + n + '개를 ' + calls + '번에 나누어 수집할까요? 호출마다 비용이 발생할 수 있습니다.')) return;
   const key = id(); let done = 0; stopAll = false;
-  while (!stopAll && id() === key && pending().length && await collect(pending().slice(0, opts.step), true)) done++;
+  while (!stopAll && done < calls * 2 && id() === key && pending().length && await collect(pending().slice(0, opts.step), true)) done++;
   toastr.info(done + '번 수집했어요', 'Orbit');
 }
 const stop = () => { stopAll = true; stopper?.abort(); };
 
 /* ───────── 캐릭터·페르소나 분석 ───────── */
 
-async function cards() {
+import {fields,batches as cardBatches} from './card-fields.js?v=0910'
+async function cards(full=false) {
   const x = ctx(), group = x.groupId && x.groups?.find(g => g.id === x.groupId);
   if (group) await x.unshallowGroupMembers?.(x.groupId); else if (x.characterId !== undefined) await x.unshallowCharacter?.(x.characterId);
   const all = ctx().characters || [], list = group ? all.filter(a => group.members.includes(a.avatar)).slice(0, 6) : [all[x.characterId]].filter(Boolean);
-  const size = Math.floor(12000 / Math.max(1, list.length));
+  const size = full===true?Infinity:Math.floor(12000 / Math.max(1, list.length));
   return {
-    characters: list.map(a => ({ name: a.name, description: String(a.description || '').slice(0, size), personality: String(a.personality || '').slice(0, 1500), scenario: String(a.scenario || '').slice(0, 1500) })),
-    user: { name: x.name1, persona: String(x.powerUserSettings?.persona_description || '').slice(0, 4000) },
+    characters: list.map(a => ({ name: a.name, description: String(a.description || '').slice(0, size), personality: String(a.personality || '').slice(0, full===true?Infinity:1500), scenario: String(a.scenario || '').slice(0, full===true?Infinity:1500) })),
+    user: { name: x.name1, persona: String(x.powerUserSettings?.persona_description || '').slice(0, full===true?Infinity:4000) },
   };
 }
 const cardMark = input => String(core.hashText(JSON.stringify(input)));
@@ -454,12 +480,22 @@ async function analyzeCard() {
   const key = id(), x = ctx(), was = x.chatMetadata.asIsNext;
   busy = '캐릭터·페르소나 분석 중'; stopper = new AbortController(); refresh();
   try {
-    const input = await cards();
-    const raw = await ask('카드 분석', opts.profile, CARD, {...input,dictionary:db().dictionary||[]}, opts.reply, stopper.signal);
+    const input = await cards(true), parts=cardBatches(input), changes=[]
+    let short=0
+    const explicit=fields(input)
+    for(const [i,part] of parts.entries()){
+      if(id()!==key||ctx().chatMetadata.asIsNext!==was||stopper.signal.aborted)throw Error('분석 취소')
+      busy='캐릭터·페르소나 분석 '+(i+1)+' / '+parts.length;refresh()
+      const reply=core.parseReply(await ask('카드 분석',opts.profile,CARD,{...part,dictionary:db().dictionary||[]},opts.reply,stopper.signal))
+      if(!Array.isArray(reply.changes))throw Error('카드 분석 응답이 불완전해요.')
+      if(reply.cut||reply.complete===false)short++
+      changes.push(...reply.changes)
+    }
+    const raw=JSON.stringify({complete:true,changes})
     if (id() !== key || ctx().chatMetadata.asIsNext !== was) throw Error('채팅 변경으로 분석 취소');
     const prev = structuredClone(db()); delete prev.undo;
-    const next = core.mergeCard(prev,raw,cardMark(input),[input.user.persona,...input.characters.flatMap(a=>[a.description,a.personality,a.scenario])]);
-    await save(next); status = '카드에서 기본 설정 ' + next.report.applied + '건 추가'; toastr.success(status, 'Orbit');
+    const next = core.mergeCard(prev,raw,cardMark(input),[input.user.persona,...input.characters.flatMap(a=>[a.description,a.personality,a.scenario])],explicit);
+    next.undo={prev,batch:'card-'+Date.now()};await save(next); status = '카드 반영 ' + next.report.applied + '건 · 관계 검토 '+(next.held||[]).filter(h=>h.entry.origin==='card').length+'건'+(short?' · '+short+'개 구간은 답변이 잘려 일부만 읽었어요':''); toastr[short?'warning':'success'](status, 'Orbit');
   } finally { busy = ''; stopper = null; refresh(); }
 }
 
@@ -896,14 +932,14 @@ async function reviewAll(){
  } finally {busy='';stopper=null;refresh();}
 }
 function groups(list,rows,chat,tl){
- const map=new Map();
+ const map=new Map(),last=n=>n==='지난 기억'?2:n.startsWith('종료된')?1:0;
  for(const f of rows){
   const live=core.resolve(f,chat)||f;
-  const key=live.role==='현 위치'&&stateOf(live,chat,tl).state==='unsure'?'지난 위치':closed(live)?'종료된 일정·상태':tracked(live)?(stateOf(live,chat,tl).state==='unsure'?'이행 미확인':'예정·진행 중'):live.who||live.place||live.type;
+  const key=core.faded(f,live,stateOf(live,chat,tl),chat,opts.fade)?'지난 기억':live.role==='현 위치'&&stateOf(live,chat,tl).state==='unsure'?'지난 위치':closed(live)?'종료된 일정·상태':tracked(live)?(stateOf(live,chat,tl).state==='unsure'?'이행 미확인':'예정·진행 중'):live.who||live.place||live.type;
   if(!map.has(key))map.set(key,[]);
   map.get(key).push(f);
  }
- for(const [name,items] of [...map].sort(([a],[b])=>Number(a.startsWith('종료된'))-Number(b.startsWith('종료된')))){
+ for(const [name,items] of [...map].sort(([a],[b])=>last(a)-last(b))){
   const box=elm(list,'details'),sum=elm(box,'summary',name+' · '+items.length+'건');
   box.className='group';box.open=expanded.has(name)||!!query||!!only||!!filter;
   box.ontoggle=()=>{if(box.isConnected)box.open?expanded.add(name):expanded.delete(name);};
@@ -921,6 +957,19 @@ function groups(list,rows,chat,tl){
       elm(profile,'div',[live.role,live.place,live.text,state.note,live.source!=null?'#'+live.source:''].filter(Boolean).join(' · '));
     }
     elm(profile,'small','근무지·거주지는 실제 동석을 뜻하지 않아요. 지난 위치는 별도 그룹에서 확인하세요.');
+  }
+  if(name==='지난 기억'){
+    elm(box,'small','끝난 지 오래된 일과 결과 없이 지나간 예정이에요. AI에게 보내지 않지만, 장면에 그 일이 다시 나오면 전달해요. 계속 전달하려면 고정하세요.');
+    btn(elm(box,'section'),'지난 기억 비우기',async()=>{
+      check();
+      const gone=new Set(db().facts.filter(f=>{const live=core.resolve(f,chat)||f;return core.faded(f,live,stateOf(live,chat,tl),chat,opts.fade)}).map(f=>f.key));
+      if(!gone.size||!confirm('지난 기억 '+gone.size+'건을 지울까요? 수집 탭에서 직전 상태로 한 번 되돌릴 수 있어요.'))return;
+      const prev=structuredClone(db());delete prev.undo;
+      const next=structuredClone(prev);next.facts=next.facts.filter(f=>!gone.has(f.key));
+      next.undo={prev,batch:'past-'+Date.now(),label:'지난 기억 되살리기'};
+      if(await save(next)){status='지난 기억 '+gone.size+'건을 비웠어요';toastr.success(status,'Orbit')}
+      refresh();
+    }).className='danger';
   }
   for(const f of items)factCard(box,f,tl);
  }
@@ -1013,7 +1062,7 @@ function historyImport(p){
    if(!groups.length)throw Error('항목을 선택하세요.')
    if(!confirm('선택한 '+entries.length+'개 항목의 제목과 본문을 수집용 AI에 보냅니다. 최대 '+groups.length+'회 호출하며 비용이 발생할 수 있어요. 새 후보는 기존 목록에 추가합니다.'))return
    const controller=stopper=new AbortController()
-   let added=0,rejected=0,done=0
+   let added=0,rejected=0,done=0,failed=0
    try{
     for(const group of groups){
      if(!here()||controller.signal.aborted)break
@@ -1021,11 +1070,15 @@ function historyImport(p){
      const input=group.map(({title,content},id)=>({id,title,content}))
      const result=await ask('수집',profile,archive.instruction,input,opts.reply,controller.signal)
      if(!here()||controller.signal.aborted)break
-     const data=core.parseReply(result),rows=archive.candidates(data,group)
-     s.rows.push(...rows);added+=rows.length;rejected+=data.items.length-rows.length;done++
+     done++
+     try{
+      const data=core.parseReply(result),rows=archive.candidates(data,group)
+      s.rows.push(...rows);added+=rows.length;rejected+=data.items.length-rows.length+(data.lost||0)
+      if(data.cut)failed++
+     }catch(e){failed++;console.warn('Orbit lore',e)}
     }
    }finally{
-    s.note=done+'/'+groups.length+'회 완료 · 후보 '+added+'건 추가 · 근거 또는 형식 오류 '+rejected+'건 제외'
+    s.note=done+'/'+groups.length+'회 완료 · 후보 '+added+'건 추가 · 근거를 못 찾은 '+rejected+'건 제외'+(failed?' · '+failed+'회는 답변이 깨지거나 잘렸어요':'')
     busy='';stopper=null;refresh();redraw()
    }
   })
@@ -1134,7 +1187,7 @@ const views = {
     if (held.length) {
       const box = elm(dlg, 'details'); box.open = true; elm(box, 'summary', '검토 대기 ' + held.length + '건');
       held.forEach((h, i) => {
-        const a = elm(box, 'article'); a.className = 'warn'; elm(a, 'b', h.entry.key); elm(a, 'small', '#' + h.entry.source + ' · ' + h.why); elm(a, 'div', core.lineOf(h.entry));
+        const a = elm(box, 'article'); a.className = 'warn'; elm(a, 'b', h.entry.key); elm(a, 'small', (h.entry.origin==='card'?'캐시트':'#'+h.entry.source)+' · '+h.why); elm(a, 'div', core.lineOf(h.entry));
         if(h.entry.source!=null){
           const proof=elm(a,'details');elm(proof,'summary','근거 #'+h.entry.source);
           elm(proof,'pre',ctx().chat[h.entry.source]?.mes||'원문 없음');
@@ -1204,7 +1257,7 @@ const views = {
         let extra
         if(kind==='인물'){
          const overview=elm(card,'div','',{className:'person-grid'})
-         for(const label of ['나이','생년월일','부모','자녀','직업','소속']){
+         for(const label of ['나이','생년월일','부모','자녀','조부모','손주','배우자','형제자매','직업','소속']){
           const values=items.filter(i=>i.label===label).map(({f})=>people.section(f,name)?(name.normalize('NFKC').trim().toLowerCase()===f.who.normalize('NFKC').trim().toLowerCase()?people.peer(f):f.who):f.text)
           const cell=elm(overview,'div');elm(cell,'small',label)
           elm(cell,'strong',[...new Set(values)].join(', ')||'미확인')
@@ -1255,7 +1308,7 @@ const views = {
       btn(p, '다음 구간 수집', () => collect());
       if (wait.length > opts.step) btn(p, '남은 구간 모두', collectAll);
       btn(p, '캐릭터·페르소나 분석', analyzeCard);
-      if (db().undo) btn(p, db().undo.migration?'가져오기 취소':'직전 수집 취소', async () => { check(); const u = db().undo; await save(core.reindex(structuredClone(u.prev), x.chat)); status = '수집 취소됨'; refresh(); });
+      if (db().undo) btn(p, db().undo.label||(db().undo.migration?'가져오기 취소':'직전 수집 취소'), async () => { check(); const u = db().undo; await save(core.reindex(structuredClone(u.prev), x.chat)); status = '수집 취소됨'; refresh(); });
       if(db().collectionPaused){
         elm(dlg,'small','이 채팅의 자동 수집은 잠시 멈췄어요. 직접 수집에 성공하면 기존 설정으로 돌아갑니다.');
         btn(p,'수집 일시정지 해제',()=>edit(d=>{delete d.collectionPaused}));
@@ -1312,7 +1365,7 @@ const views = {
     elm(dlg,'small','원문 관리는 메인 메모리 담당 · 숨긴 원문 읽기 '+(opts.includeHidden?'켬':'끔'));
     const info = elm(dlg, 'small', '미수집 ' + wait.length + '개 · 보낼 모델: ' + (profile?.name || '선택 안 함'));
     if (ids.length && x.chat.length) x.getTokenCountAsync(COLLECT + JSON.stringify(requestFor(ids))).then(n => { info.textContent += ' · 다음 전송 #' + ids[0] + '–' + ids.at(-1) + ', 약 ' + n + ' 토큰'; }).catch(() => {});
-    if (db().card) cards().then(i => { if (cardMark(i) !== db().card) elm(info, 'div', '카드나 페르소나가 분석 이후 바뀌었어요. 다시 분석하세요.'); }).catch(() => {});
+    if (db().card) cards(true).then(i => { if (cardMark(i) !== db().card) elm(info, 'div', '카드나 페르소나가 분석 이후 바뀌었어요. 다시 분석하세요.'); }).catch(() => {});
 
     historyUI();
     const r = elm(dlg, 'section'); elm(r, 'b', '범위 재수집');
@@ -1492,7 +1545,7 @@ const views = {
     card('기억 주입');
     rows([['selectSource','AI 원문 선별 · 보충 기억만']]);
     elm(panel,'small','후보가 있으면 생성 전 수집 프로필에 최근 장면과 최대 12건의 기억·근거 일부를 전송합니다. NPC 제약과 고정 기억은 선별 대상에서 제외합니다.');
-    rows([['budget', '주입 상한 토큰', 100, 8000], ['dedupe', '최근 메시지 3개에 있는 내용은 중복 주입하지 않기'], ['embed', '임베딩으로 표현이 다른 기억 찾기'], ['embedMin', '임베딩 유사도 기준', 0.05, 0.95, 0.05]]);
+    rows([['budget', '주입 상한 토큰', 100, 8000], ['fade', '끝난 일과 지난 예정을 접는 기간 · RP 일수, 0이면 끔', 0, 365], ['dedupe', '최근 메시지 3개에 있는 내용은 중복 주입하지 않기'], ['embed', '임베딩으로 표현이 다른 기억 찾기'], ['embedMin', '임베딩 유사도 기준', 0.05, 0.95, 0.05]]);
     let src = ''; try { src = embedSource(ctx()).source; } catch (e) { src = e.message; }
     elm(panel, 'small', '임베딩은 벡터 저장소 확장에 지정한 소스를 씁니다 · 현재 ' + src + '. 기억 문장과 최근 장면을 그 소스로 보냅니다.');
     if (opts.embed && id()) btn(elm(panel, 'section'), '이 채팅의 임베딩 색인 다시 만들기', async () => { await dropIndex(ctx(), id()); const n = await syncIndex(ctx(), id(), db().facts, t => spend('임베딩', t).catch(() => {})); notice = ''; toastr.success(n + '건을 색인했어요', 'Orbit'); });

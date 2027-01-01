@@ -1,3 +1,4 @@
+import {read} from './reply.js?v=0910'
 const zones=new Map(),formatters=new Map();
 export function zone(v,f='Asia/Seoul'){if(typeof v!=='string'||!v)return f;if(zones.has(v))return zones.get(v)||f;try{new Intl.DateTimeFormat('en',{timeZone:v});zones.set(v,v);return v;}catch{zones.set(v,null);return f;}}
 const clock=(v,f)=>typeof v==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v)?v:f;
@@ -26,9 +27,9 @@ export function validate(p){
  return result
 }
 export function parse(raw){
- const s=String(raw).replace(/<think>[\s\S]*?<\/think>/gi,'')
- const p=JSON.parse(s.slice(s.indexOf('{'),s.lastIndexOf('}')+1))
- if(p.complete===true&&Array.isArray(p.changes))p.schedule=p.changes.map(x=>({...x,activity:x.text}))
+ const p=read(raw)
+ if(p.partial)throw Error('생활 일정 답변이 중간에 잘렸어요. 다시 만들어 주세요.')
+ if(Array.isArray(p.changes))p.schedule=p.changes.map(x=>({...x,activity:x.text}))
  if(!Array.isArray(p.schedule))throw Error('생활 일정 응답 형식 오류')
  return validate(p)
 }
@@ -51,13 +52,13 @@ export function facts(c,name){
 export function jobs(c,name){
  return JSON.stringify(facts(c,name).filter(([r])=>['근무지','직업','소속','고용 상태','근무 시간','담당 업무'].includes(r)))
 }
-export function hint(c,list,now,chat){
+export function hint(c,list,now,chat,en=()=>null){
  if(!now?.t||!list?.length)return ''
  const scene=chat.slice(-5).map(m=>m.mes).join(' ').toLowerCase()
  const lines=[]
  for(const p of list){
   if(!p.enabled||p.jobs!==jobs(c,p.name)||p.name!==c.name2&&!scene.includes(p.name.toLowerCase()))continue
-  const a=current({...p,schedule:p.schedule.map(x=>({...x,activity:x.en||x.activity}))},now).replace(/^수면$/,'sleeping')
+  const a=current({...p,schedule:p.schedule.map(x=>({...x,activity:x.en||en(x.activity)||x.activity}))},now).replace(/^수면$/,'sleeping')
   if(a)lines.push(JSON.stringify([p.name,a]))
  }
  return lines.length?'[Typical routines, estimates only. Current scene, explicit commitments, injuries and world rules take priority. Never assume actual location, force movement, interrupt a meeting or control the user.]\n'+lines.slice(0,5).join('\n'):''
