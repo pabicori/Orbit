@@ -1,4 +1,4 @@
-import {family,relationKeys,peer,relation} from './people.js?v=0911'
+import {family,relationKeys,peer,relation} from './people.js?v=0912'
 const map=(keys,labels)=>Object.fromEntries(keys.split(' ').map((k,i)=>[k,labels.split('|')[i]]))
 const types=map('current absence person place setting knowledge schedule event','현재|부재|인물|장소|설정|인지|일정|사건')
 const roles=map('age birthday birthplace past_relation workplace residence location absence affiliation occupation employment duties hours career relation knowledge place_alias alias other','나이|생년월일|출신지|과거 관계|근무지|거주지|현 위치|부재|소속|직업|고용 상태|담당 업무|근무 시간|경력|관계|인지|장소 별칭|인물 별칭|기타')

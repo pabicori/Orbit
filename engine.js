@@ -116,12 +116,31 @@ export function expand(rules){
 export function instant(now){
  return now?.t?Date.parse(now.date+'T'+now.t+'Z'):NaN
 }
+// 이어 온 기록은 새 채팅의 첫 메시지에 붙고, 인사말을 바꾸거나 고쳐도 남는다.
+const on=(x,i,m)=>x.i===i&&(x.text===m.mes||x.carried&&i===0)
+export function timeAt(marks,i,m){
+ const mine=marks.filter(x=>x.clock&&on(x,i,m))
+ return stamp(mine.findLast(x=>!x.carried)?.clock||m.mes||'')||stamp(mine.findLast(x=>x.carried)?.clock||'')
+}
+/** 이전 채팅에서 아직 유효한 일정 기록만 골라 새 채팅의 첫 메시지로 옮긴다. */
+export function carryOver(marks,chat){
+ let now
+ const live=new Map()
+ chat.forEach((m,i)=>{
+  now=timeAt(marks,i,m)||now
+  for(const x of marks)if(x.key&&on(x,i,m)){live.delete(x.key);live.set(x.key,x)}
+ })
+ const since=now&&new Date(Date.parse(now.date)-2*DAY).toISOString().slice(0,10)
+ const keep=[...live.values()].filter(x=>['진행','연기'].includes(x.status)||since&&x.key.split('/')[1]>=since)
+ const w=marks.at(-1)?.w
+ return [...(now?[{w,clock:'Date: '+now.date+(now.t?' Time: '+now.t:'')}]:[]),...keep].map(x=>({...structuredClone(x),i:0,text:'',carried:true}))
+}
 export function evaluate(rules,chat,marks=[],history=[]){
  rules=expand(rules)
  let floor=0,now,events=new Map(),running=new Map()
  for(const [i,m] of chat.entries()){
-  const a=marks.filter(x=>x.i===i&&x.text===m.mes)
-  const next=stamp(a.findLast(x=>x.clock)?.clock||m.mes||'')
+  const a=marks.filter(x=>on(x,i,m))
+  const next=timeAt(a,i,m)
   if(!m.is_user&&!m.is_system&&i>0&&now){for(const [k,v] of events)if(v.time)events.delete(k)}
   if(next&&(!now||next.date+next.t!==now.date+now.t)){
    if(now&&next.date+next.t<now.date+now.t){floor=i;events.clear();running.clear()}
@@ -146,7 +165,7 @@ export function evaluate(rules,chat,marks=[],history=[]){
   }
  }
  if(!now)return []
- const all=chat.flatMap((m,i)=>marks.filter(x=>i>=floor&&x.i===i&&x.text===m.mes&&x.key))
+ const all=chat.flatMap((m,i)=>marks.filter(x=>i>=floor&&on(x,i,m)&&x.key))
  for(const [key,x] of running){
   const r=rules.find(r=>r.on&&key.startsWith(r.id+'/'))
   if(!r)continue

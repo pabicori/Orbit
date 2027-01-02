@@ -1,20 +1,20 @@
-import * as people from './people.js?v=0911';
-import * as archive from './history.js?v=0911';
-import * as schedule from './schedule.js?v=0911';
-import {forkWorld,restoreBranch} from './branch.js?v=0911';
-import {pair} from './relation.js?v=0911';
-import {selectPrompt,profileRoles} from './npc.js?v=0911';
-import {payload,COLLECT,CARD,REVIEW} from './collection.js?v=0911';
-import {persist} from './storage.js?v=0911';
-import {readable,copyLegacy,fromCompanion} from "./policy.js?v=0911";
-import {latest} from './scene.js?v=0911';
-import * as sheet from './sheet.js?v=0911';
-import * as charm from './charm.js?v=0911';
-import {closed,tracked,phases,rename} from './lifecycle.js?v=0911';
-import * as jev from './jev.js?v=0911';
-import * as core from './core.js?v=0911';
-import { JUDGE, retryHint } from './prompts.js?v=0911';
-import { embedSource, syncIndex, searchIndex, dropIndex } from './search.js?v=0911';
+import * as people from './people.js?v=0912';
+import * as archive from './history.js?v=0912';
+import * as schedule from './schedule.js?v=0912';
+import {forkWorld,restoreBranch,joinStory} from './branch.js?v=0912';
+import {pair} from './relation.js?v=0912';
+import {selectPrompt,profileRoles} from './npc.js?v=0912';
+import {payload,COLLECT,CARD,REVIEW} from './collection.js?v=0912';
+import {persist} from './storage.js?v=0912';
+import {readable,copyLegacy,fromCompanion} from "./policy.js?v=0912";
+import {latest} from './scene.js?v=0912';
+import * as sheet from './sheet.js?v=0912';
+import * as charm from './charm.js?v=0912';
+import {closed,tracked,phases,rename} from './lifecycle.js?v=0912';
+import * as jev from './jev.js?v=0912';
+import * as core from './core.js?v=0912';
+import { JUDGE, retryHint } from './prompts.js?v=0912';
+import { embedSource, syncIndex, searchIndex, dropIndex } from './search.js?v=0912';
 
 const { roles, types, slot, invalid, fresh, stamp, status: stateOf, describeDays } = core;
 const ctx = () => SillyTavern.getContext(), c = ctx();
@@ -31,7 +31,7 @@ if(!opts.keySpace){
 }
 jev.configure(opts.keySpace);
 const drafts=new Map();
-import * as schema from './schema.js?v=0911'
+import * as schema from './schema.js?v=0912'
 const db = () => {const d=ctx().chatMetadata.asIsNext??fresh();return d.schemaVersion===2&&d.kinChecked?d:schema.normalize(d)};
 const id = () => ctx().getCurrentChatId();
 const $ = s => document.querySelector(s);
@@ -251,7 +251,7 @@ schedule.hooks.error=e=>{status=e.message||String(e);toastr.error(status,'Orbit'
 
 /* ───────── 비용 기록 · 채팅별, 추정치 ───────── */
 
-import * as translation from './translation.js?v=0911'
+import * as translation from './translation.js?v=0912'
 const WAIT=4000; // 번역 때문에 답변을 미루는 최대 시간
 async function translateLines(meta,lines,active,wait=WAIT){
  const send=active&&opts.profile&&meta===ctx().chatMetadata?async items=>{
@@ -294,12 +294,46 @@ async function ask(kind, profile, system, input, max, signal) {
 
 /* ───────── 저장 ───────── */
 
+const storyKey=avatar=>'orbit.story.'+avatar;
+const registryKey=avatar=>'asis.next.worlds.'+avatar;
+const readStore=(k,empty)=>{try{return JSON.parse(ctx().accountStorage?.getItem(k)||'null')??empty}catch{return empty}};
+const here=()=>{const x=ctx();return x.groupId?null:x.characters?.[x.characterId]?.avatar};
+/** 저장 목록의 세계선을 이 채팅으로 옮긴다. 이 채팅에 있던 다른 세계선은 이어 오기 전 채팅으로 돌려놓는다. */
+function moveSave(avatar,key,source,prior,line){
+  const list=readStore(registryKey(avatar),[]),back=prior?.story?.from;
+  const taken=list.find(w=>w.key===source.key)||list.find(w=>line&&w.key===line.key&&w.name===line.name);
+  const out=[];
+  for(const w of list){
+    if(w===taken)out.push({...w,key});
+    else if(w.key!==key)out.push(w);
+    else if(back&&!list.some(a=>a.key===back))out.push({...w,key:back});
+  }
+  ctx().accountStorage?.setItem(registryKey(avatar),JSON.stringify(out));
+}
+/** 이 채팅이 어떤 세계선의 유일한 저장 자리인지 본다. 다른 세계선을 덮어쓰면 그 저장본이 사라진다. */
+const onlyHome=(avatar,key,d)=>{const w=readStore(registryKey(avatar),[]).find(w=>w.key===key);return w&&!d?.story?.from?w:null};
+/** 채팅 파일 이름을 바꿔도 저장한 세계선을 잃지 않는다. */
+function renameSave({avatarId,groupId,oldFileName,newFileName}={}){
+  if(groupId||!avatarId||!oldFileName||!newFileName)return;
+  const bare=s=>String(s).replace(/\.jsonl$/,''),old=bare(oldFileName),next=bare(newFileName),list=readStore(registryKey(avatarId),[]);
+  if(list.some(w=>w.key===old))ctx().accountStorage?.setItem(registryKey(avatarId),JSON.stringify(list.map(w=>w.key===old?{...w,key:next}:w)));
+  const last=readStore(storyKey(avatarId),null);
+  if(last?.key===old)ctx().accountStorage?.setItem(storyKey(avatarId),JSON.stringify({...last,key:next}));
+}
+/** 이 캐릭터로 마지막에 보던, 기억이 있는 채팅을 적어 둔다. 새 채팅은 여기서 이어 간다. */
+function rememberStory(){
+  const avatar=here(),key=id(),d=ctx().chatMetadata?.asIsNext;
+  if(!avatar||!key||!d?.facts?.length)return;
+  const old=readStore(storyKey(avatar),null);
+  if(old?.key!==key||old.name!==d.worldName)ctx().accountStorage?.setItem(storyKey(avatar),JSON.stringify({key,name:d.worldName||''}));
+}
 async function save(next,plan) {
   const x = ctx(), key = id(), meta = x.chatMetadata, prior = meta.asIsNext, chat = x.chat;
   rememberChat();
   writing = true;
   try {
     if(plan)meta.rp_schedule_v1=plan.after;
+    if(plan?.life)meta.orbitLife={...plan.life,...meta.orbitLife};
     meta.asIsNext = schema.normalize(next);
     await persist(x);
   } catch (e) {
@@ -310,6 +344,7 @@ async function save(next,plan) {
     throw e;
   } finally { writing = false; }
   if (id() !== key || ctx().chatMetadata.asIsNext !== next) return false;
+  rememberStory();
   refresh(); await inject()?.catch(error); index();
   return true;
 }
@@ -463,7 +498,7 @@ const stop = () => { stopAll = true; stopper?.abort(); };
 
 /* ───────── 캐릭터·페르소나 분석 ───────── */
 
-import {fields,batches as cardBatches} from './card-fields.js?v=0911'
+import {fields,batches as cardBatches} from './card-fields.js?v=0912'
 async function cards(full=false) {
   const x = ctx(), group = x.groupId && x.groups?.find(g => g.id === x.groupId);
   if (group) await x.unshallowGroupMembers?.(x.groupId); else if (x.characterId !== undefined) await x.unshallowCharacter?.(x.characterId);
@@ -646,7 +681,7 @@ function factCard(parent, f, tl) {
   elm(a, 'div', (core.resolve(f, chat) || f).text); source(a, f);
   if (f.links.length) elm(a, 'small', f.links.join(' · ')); const actions=elm(a,'div','',{className:'fact-actions'});
   for (const [k, t] of [['pin', '고정'], ['lock', '잠금']]) btn(actions, t, () => edit(d => { d.facts.find(x => x.key === f.key)[k] = !f[k]; }), f[k]);
-  if (st.state === 'unsure') btn(actions, '지금도 유효', () => edit(d => { const x = d.facts.find(x => x.key === f.key); x.at = chat.length - 1; x.atProof = stamp(chat.at(-1)); delete x.source; delete x.proof; delete x.due;delete x.forkAge;delete x.forkUncertain; }));
+  if (st.state === 'unsure') btn(actions, '지금도 유효', () => edit(d => { const x = d.facts.find(x => x.key === f.key); x.at = chat.length - 1; x.atProof = stamp(chat.at(-1)); delete x.source; delete x.proof; delete x.due;delete x.forkAge;delete x.forkDate;delete x.forkUncertain; }));
   btn(actions, '수정', () => editor(f));
   btn(actions, '삭제', () => confirm('삭제하고 같은 내용의 재수집을 막을까요?') && edit(d => core.bury(d, f)));
 }
@@ -673,6 +708,104 @@ function patchSheet(d){
   else if(Array.isArray(m.content))for(const part of m.content)if(part.type==='text')part.text=apply(part.text);
  }
 }
+/* ───────── 새 채팅에서 이야기 이어가기 ───────── */
+
+const STORY={always:'묻지 않고 이어가기',ask:'물어보기',never:'이어가지 않기'};
+const storyMode=avatar=>opts.story?.[avatar]||'ask';
+function setStory(avatar,mode){(opts.story??={})[avatar]=mode;saveOpts()}
+const untouched=()=>{const d=ctx().chatMetadata?.asIsNext;return !d||!d.facts?.length&&!d.held?.length&&!d.story&&!d.freshStory&&!d.forkFrom};
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+async function readStory(key,avatar){
+ const x=ctx(),response=await fetch('/api/chats/get',{method:'POST',headers:x.getRequestHeaders(),signal:AbortSignal.timeout?.(20000),body:JSON.stringify({avatar_url:avatar,file_name:key,ch_name:x.name2})});
+ if(!response.ok)throw Error('이전 채팅 조회 실패 · HTTP '+response.status);
+ const rows=await response.json(),meta=rows?.[0]?.chat_metadata,state=meta?.asIsNext??meta?.asIs;
+ if(!Array.isArray(rows)||!state?.facts)throw Error('이전 채팅을 찾지 못했어요. 이름이 바뀌었거나 삭제됐을 수 있어요.');
+ return {meta,state:schema.normalize(structuredClone(state)),chat:rows.slice(1)};
+}
+/** 이전 채팅에서 수집하지 못한 마지막 대화를 먼저 정리한다. 이전 채팅 파일은 고치지 않는다. */
+async function finishStory(src,signal){
+ const x=ctx(),names=[x.name1,x.name2,x.characters?.[x.characterId]?.name],base={name1:x.name1,name2:x.name2,characters:x.characters,characterId:x.characterId,powerUserSettings:x.powerUserSettings,chat:src.chat};
+ let state=src.state,n=0;
+ for(let ids;n<STORY_CALLS&&(ids=core.pending(state,src.chat,opts.includeHidden).slice(0,opts.step)).length;n++){
+  const raw=await ask('이어가기 수집',opts.profile,COLLECT,payload(base,opts,ids,state),opts.reply,signal);
+  state=core.merge(state,src.chat,ids,core.readReply(raw,src.chat,ids),false,{},false,names,opts.approval);
+ }
+ return state;
+}
+const STORY_CALLS=3;
+async function continueStory(source,avatar,replace=false){
+ check();
+ const x=ctx(),key=id(),meta=x.chatMetadata,name=source.name||x.name2;
+ if(!avatar||here()!==avatar||source.key===key)throw Error('현재 캐릭터를 다시 확인하세요.');
+ const size=x.chat.length,marks=x.chat.map(stamp),before=meta.asIsNext;
+ const same=ref=>id()===key&&ctx().chatMetadata===meta&&meta.asIsNext===ref&&marks.every((v,i)=>ctx().chat[i]&&stamp(ctx().chat[i])===v);
+ let src,missed=0;
+ busy='이전 이야기 불러오는 중';refresh();
+ try{
+  src=await readStory(source.key,avatar);
+  missed=core.pending(src.state,src.chat,opts.includeHidden).length;
+  const saved=readStore(registryKey(avatar),[]).find(w=>w.key===source.key),prior=structuredClone(before||{});
+  const next=forkWorld(src.state,src.chat,db(),x.chat.slice(0,size),{key:source.key,name,as:saved?.name},true);
+  next.forkBackup.orbitSaves=readStore(registryKey(avatar),[]);
+  if(!same(before))throw Error('채팅이 바뀌어 이어가기를 취소했어요.');
+  const old=src.meta.rp_schedule_v1,linked=old?.id&&x.extensionSettings.rp_schedule_v1?.worlds?.some(a=>a.id===old.id);
+  const plan=linked?{before:meta.rp_schedule_v1,after:{id:old.id,marks:size?schedule.carryOver((old.marks||[]).filter(m=>m.w===old.id),src.chat):[]},life:src.meta.orbitLife}:undefined;
+  if(plan&&next.forkBackup)next.forkBackup.orbitSchedule=structuredClone(plan.before||{marks:[]});
+  for(let i=0;ctx().isGenerating?.()&&i<120;i++)await wait(500);
+  if(!same(before)||!await save(next,plan))throw Error('채팅이 바뀌어 이어가기를 취소했어요.');
+  // 이름표는 항상 가장 최근 채팅을 가리킨다.
+  moveSave(avatar,key,source,prior,src.state.forkFrom&&{key:src.state.forkFrom.key,name:next.worldName});
+  loreSessions.delete(meta);records=[];checks=[];retried='';expanded.clear();query=filter=only=relQuery='';
+  status='‘'+next.worldName+'’ 이야기를 이어가요 · 기억 '+next.facts.length+'개';
+  toastr.success(status,'Orbit');
+ }finally{busy='';refresh();}
+ if(!missed)return;
+ if(!opts.profile||missed>STORY_CALLS*opts.step){
+  status='이전 채팅의 마지막 메시지 '+missed+'개는 수집되지 않았어요. 이전 채팅에서 수집한 뒤 세계 탭에서 다시 이어가세요.';
+  toastr.warning(status,'Orbit',{timeOut:10000});refresh();return;
+ }
+ // 새 채팅은 바로 쓸 수 있게 하고, 빠진 마지막 대화는 뒤이어 채운다.
+ const first=meta.asIsNext;
+ busy='이전 채팅의 마지막 대화 '+missed+'개 수집 중';stopper=new AbortController();refresh();
+ try{
+  const state=await finishStory(src,stopper.signal);
+  for(let i=0;ctx().isGenerating?.()&&i<240;i++)await wait(500);
+  if(!same(first))throw Error('그사이 기억이나 채팅이 바뀌었어요');
+  const next=forkWorld(state,src.chat,{...first,done:{}},x.chat.slice(0,size),{key:source.key,name,as:first.worldName},true);
+  next.forkBackup=first.forkBackup;
+  if(!await save(next))throw Error('그사이 채팅이 바뀌었어요');
+  const left=core.pending(state,src.chat,opts.includeHidden).length;
+  status='이전 채팅의 마지막 대화까지 이어왔어요 · 기억 '+next.facts.length+'개'+(left?' · 남은 '+left+'개는 수집하지 못했어요':'');
+  toastr.success(status,'Orbit');
+ }catch(e){
+  if(id()===key){status='이전 채팅의 마지막 대화 '+missed+'개는 채우지 못했어요 · '+e.message;toastr.warning(status,'Orbit',{timeOut:10000})}
+ }finally{busy='';stopper=null;refresh();}
+}
+let asking;
+/** 비어 있는 새 채팅을 열었을 때만 묻는다. */
+async function offerStory(){
+ asking?.close();
+ const avatar=here(),key=id(),meta=ctx().chatMetadata;
+ if(!avatar||!key||ctx().chat.length>1||!untouched()||storyMode(avatar)==='never')return;
+ const source=readStore(storyKey(avatar),null);
+ if(!source?.key||source.key===key)return;
+ await wait(700);
+ const still=()=>id()===key&&ctx().chatMetadata===meta&&untouched();
+ for(let i=0;still()&&(busy||writing||ctx().isGenerating?.())&&i<60;i++)await wait(500);
+ if(!still())return;
+ if(storyMode(avatar)==='always')return continueStory(source,avatar);
+ const box=asking=elm(document.body,'dialog','',{id:'asis-choices',className:'ob-story'});
+ box.onclose=()=>{box.remove();if(asking===box)asking=null};
+ elm(box,'strong','이야기를 이어갈까요?');
+ elm(box,'small',(source.name?'‘'+source.name+'’':'마지막으로 보던 채팅')+'의 기억, 관계, 일정을 이 채팅에서 계속 써요. 이전 채팅은 그대로 남아요.'+(opts.profile?' 아직 수집하지 않은 마지막 대화가 있으면 수집용 AI로 정리해요.':''));
+ const list=elm(box,'div');
+ const choose=(text,fn)=>btn(list,text,()=>{box.close();if(still())return fn()});
+ choose('이어가기 · 앞으로도 묻지 않기',()=>{setStory(avatar,'always');return continueStory(source,avatar)}).className='primary';
+ choose('이번만 이어가기',()=>continueStory(source,avatar));
+ choose('새 이야기로 시작',()=>edit(d=>{d.freshStory=true}));
+ box.showModal();
+}
+
 async function loadBranch(w,avatar,restore=false){
  check();
  const x=ctx(),here=id(),meta=x.chatMetadata,prior=meta.asIsNext,current=db();
@@ -682,9 +815,11 @@ async function loadBranch(w,avatar,restore=false){
  const valid=()=>id()===here&&ctx().chatMetadata===meta&&meta.asIsNext===prior&&ctx().characters?.[ctx().characterId]?.avatar===avatar&&!ctx().isGenerating?.()&&marks.length===ctx().chat.length&&marks.every((v,i)=>stamp(ctx().chat[i])===v);
  busy='세계선 불러오는 중';refresh();
  try{
-  let next,plan;
+  let next,plan,saves;
   if(restore){
    next=restoreBranch(current,x.chat);
+   saves=next.orbitSaves;delete next.orbitSaves;
+   if(saves)next.forkBackup.orbitSaves=readStore(registryKey(avatar),[]);
    if(current.forkBackup.orbitSchedule){
     plan={before:meta.rp_schedule_v1,after:next.orbitSchedule};
     delete next.orbitSchedule;
@@ -704,13 +839,22 @@ async function loadBranch(w,avatar,restore=false){
     plan={before:meta.rp_schedule_v1,after:{id:src.id,marks:structuredClone((src.marks||[]).filter(m=>m.w===src.id&&m.i<n&&m.text===x.chat[m.i]?.mes))}};
    }
   }
+  if(!restore)next.forkBackup.orbitSaves=readStore(registryKey(avatar),[]);
   if(!valid())throw Error('채팅이 바뀌어 불러오기를 취소했어요.');
   if(plan)next.forkBackup.orbitSchedule=structuredClone(plan.before||{marks:[]});
   if(!restore&&(plan||prior&&Object.keys(prior).length)&& !confirm((plan?'일정 세계관도 연결하며 일치하는 대화 구간의 기록만 가져옵니다. ':'')+w.name+'의 확정 기억 '+next.facts.length+'개와 설정을 이 채팅에 적용할까요? 현재 기억과 설정은 교체되며 직전 상태 한 개만 복원할 수 있어요. 원본 채팅은 그대로 유지됩니다.'))return;
   if(!valid()||!await save(next,plan))throw Error('채팅 변경으로 적용을 확인하지 못했어요.');
+  if(restore&&saves){
+   // 이 채팅과 얽힌 이름표만 되돌린다. 그사이 다른 채팅에서 저장한 것은 그대로 둔다.
+   const now=readStore(registryKey(avatar),[]),mine=saves.filter(w=>w.key===here||now.some(a=>a.name===w.name&&a.key===here));
+   x.accountStorage?.setItem(registryKey(avatar),JSON.stringify([...now.filter(w=>w.key!==here&&!mine.some(a=>a.name===w.name)),...mine]));
+  }else if(!restore){
+   moveSave(avatar,here,{},prior);
+   x.accountStorage?.setItem(registryKey(avatar),JSON.stringify([...readStore(registryKey(avatar),[]).filter(a=>a.key!==here),{name:next.worldName,key:here}]));
+  }
   loreSessions.delete(meta);records=[];checks=[];retried='';put('as_is_next_fix','');expanded.clear();
   query=filter=only=relQuery='';relMode='전체';shown=60;
-  status=(restore?'이전 상태 복원':w.name+' 분기 적용')+' · 기억 '+next.facts.length+'개';
+  status=(restore?'이전 상태 복원':w.name+' 분기로 복사')+' · 기억 '+next.facts.length+'개';
   tab='기억';dlg.scrollTop=0;toastr.success(status,'Orbit');
  }finally{busy='';refresh();}
 }
@@ -779,22 +923,47 @@ function world(p){
  const registry='asis.next.worlds.'+avatar;
  const names=()=>JSON.parse(x.accountStorage?.getItem(registry)||'[]');
  elm(p,'b',state.worldName||'현재 세계선');
- btn(p,'이름 지정',async()=>{
+ const mine=names().find(w=>w.key===key);
+ elm(p,'small',mine?'저장됨 · 이 채팅에서 바뀌는 기억도 계속 여기에 저장돼요.':'아직 저장 목록에 없어요.');
+ btn(p,mine?'이름 바꾸기':'세계선 저장',async()=>{
   check();
-  const name=prompt('이 채팅의 세계선 이름',state.worldName||'')?.trim();
+  const name=prompt('저장할 세계선 이름',state.worldName||'')?.trim();
   if(!name)return;
-  if(!x.groupId&&names().some(w=>w.name===name&&w.key!==key))throw Error('이미 사용 중인 이름이에요.');
+  if(!x.groupId&&names().some(w=>w.name===name&&w.key!==key)&&!confirm('‘'+name+'’은 다른 채팅에 저장돼 있어요. 이 채팅의 기억으로 바꿔 저장할까요? 그 채팅 자체는 그대로 남아요.'))return;
   await edit(d=>{d.worldName=name});
-  if(id()===key&&!x.groupId&&avatar)x.accountStorage?.setItem(registry,JSON.stringify([...names().filter(w=>w.key!==key),{name,key}]));
- });
- if(state.forkFrom)elm(p,'small','분기 원본 · '+state.forkFrom.name);
- if(state.forkBackup)btn(p,'분기 전 상태로 전환',()=>loadBranch(null,avatar,true));
- elm(dlg,'small','불러오면 현재 채팅에서 해당 세계선의 기억과 설정을 사용합니다. 이후 변경은 이 채팅에만 저장됩니다.');
- if(!x.groupId&&avatar)for(const w of names().filter(w=>w.key!==key)){
-  const row=elm(dlg,'section');
-  btn(row,w.name+' 불러오기',()=>loadBranch(w,avatar)).className='primary';
+  if(id()===key&&!x.groupId&&avatar)x.accountStorage?.setItem(registry,JSON.stringify([...names().filter(w=>w.key!==key&&w.name!==name),{name,key}]));
+  toastr.success('‘'+name+'’ 세계선을 저장했어요','Orbit');render();
+ }).className=mine?'':'primary';
+ if(state.forkFrom){
+  elm(p,'small','‘'+state.forkFrom.name+'’에서 갈라진 분기로 저장돼 있어요.');
+  btn(p,'분기 아님 · 이어진 이야기로 바꾸기',async()=>{
+   await edit(d=>{const next=joinStory(d);for(const k of Object.keys(d))delete d[k];Object.assign(d,next)});
+   const now=db(),list=names();
+   if(id()===key&&avatar&&!x.groupId)x.accountStorage?.setItem(registry,JSON.stringify([...list.filter(w=>w.key!==key&&w.key!==now.story?.from&&w.name!==now.worldName),{name:now.worldName,key}]));
+   toastr.success('이어진 이야기로 바꿨어요','Orbit');render();
+  }).className='primary';
+ }
+ if(state.story)elm(p,'small','이전 채팅에서 이어 온 이야기 · '+state.story.from);
+ if(state.forkBackup)btn(p,state.story?'이어오기 전 상태로 전환':'분기 전 상태로 전환',()=>loadBranch(null,avatar,true));
+ if(!x.groupId&&avatar){
+  const row=elm(dlg,'section'),l=elm(row,'label','이 캐릭터로 새 채팅을 만들면');l.className='field';
+  select(l,Object.entries(STORY),storyMode(avatar)).onchange=e=>{setStory(avatar,(e?.target||e).value);render()};
+  const from=readStore(storyKey(avatar),null);
+  if(from?.key&&from.key!==key&&!names().some(w=>w.key===from.key))storyRow({key:from.key,name:from.name||'마지막으로 보던 채팅'},[]);
+ }
+ function storyRow(w,extra){
+  const row=elm(dlg,'article');elm(row,'strong',w.name);elm(row,'small',w.key);
+  btn(row,'불러오기',async()=>{
+   const d=db(),lost=onlyHome(avatar,key,d);
+   if(lost&&!confirm('이 채팅은 ‘'+lost.name+'’ 세계선이 저장된 곳이에요. 여기서 불러오면 ‘'+lost.name+'’은 저장 목록에서 빠져요. 둘 다 남기려면 취소하고 새 채팅에서 불러오세요. 그래도 계속할까요?'))return;
+   if((d.facts.length||d.held?.length)&&!confirm('이 채팅의 기억 '+d.facts.length+'개를 ‘'+w.name+'’의 기억으로 바꿀까요? 이 채팅의 메시지는 다시 수집 대상이 되고, 직전 상태로 한 번 되돌릴 수 있어요.'))return;
+   await continueStory(w,avatar);tab='기억';render();
+  }).className='primary';
   btn(row,'미리보기',()=>viewWorld(x,w,avatar));
-  btn(row,'목록에서 제거',()=>{x.accountStorage.setItem(registry,JSON.stringify(names().filter(a=>a.key!==w.key)));render()});
+  for(const [t,fn] of extra)btn(row,t,fn);
+ }
+ if(!x.groupId&&avatar)for(const w of names().filter(w=>w.key!==key)){
+  storyRow(w,[['분기로 복사',()=>{const as=prompt('새 분기 이름',w.name+' 분기')?.trim();if(!as)return;if(names().some(a=>a.name===as&&a.key!==key))throw Error('이미 사용 중인 이름이에요.');return loadBranch({...w,as},avatar)}],['목록에서 제거',()=>{x.accountStorage.setItem(registry,JSON.stringify(names().filter(a=>a.key!==w.key)));render()}]]);
  }
  const panel=elm(dlg,'details');
  const rule=state.secrecy||{};
@@ -1187,7 +1356,7 @@ const views = {
     if (held.length) {
       const box = elm(dlg, 'details'); box.open = true; elm(box, 'summary', '검토 대기 ' + held.length + '건');
       held.forEach((h, i) => {
-        const a = elm(box, 'article'); a.className = 'warn'; elm(a, 'b', h.entry.key); elm(a, 'small', (h.entry.origin==='card'?'캐시트':'#'+h.entry.source)+' · '+h.why); elm(a, 'div', core.lineOf(h.entry));
+        const a = elm(box, 'article'); a.className = 'warn'; elm(a, 'b', h.entry.key); elm(a, 'small', (h.entry.origin==='card'?'캐시트':h.entry.source==null?'이전 채팅':'#'+h.entry.source)+' · '+h.why); elm(a, 'div', core.lineOf(h.entry));
         if(h.entry.source!=null){
           const proof=elm(a,'details');elm(proof,'summary','근거 #'+h.entry.source);
           elm(proof,'pre',ctx().chat[h.entry.source]?.mes||'원문 없음');
@@ -1597,8 +1766,10 @@ on(ev.CHAT_CHANGED, () => {
   rememberChat(true);
   expanded.clear(); clearTimeout(timer); stop(); dlg.close(); records = []; checks = []; retried = ''; query = ''; last = null; status = ''; notice = ''; shown = 60;
   put('as_is_next', ''); put('as_is_next_fix', '');
-  refresh(); if (id()) { inject()?.catch(error); index(); }
+  rememberStory();
+  refresh(); if (id()) { inject()?.catch(error); index(); offerStory().catch(error); } else asking?.close();
 });
+on(ev.CHAT_RENAMED, renameSave);
 on(ev.GENERATION_AFTER_COMMANDS, (type, _o, dry) => prepare(type, !!dry));
 on(ev.MESSAGE_SENT, () => {rememberChat();return prepare('sent')});
 on(ev.CHAT_COMPLETION_PROMPT_READY, d => {patchSheet(d);trace(Array.isArray(d?.chat) && flatten(d.chat), d?.dryRun)});

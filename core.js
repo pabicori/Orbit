@@ -1,11 +1,11 @@
-import {read} from './reply.js?v=0911'
-import {decode,adapt,normalize,record,english,relationLabel} from './schema.js?v=0911'
-import {hasRelationCue,pair,relationLike,verifyRelation} from './relation.js?v=0911';
-import {profileRoles,jobRoles,caution,former,prioritize} from './npc.js?v=0911';
-import {decision,readable,importance} from "./policy.js?v=0911";
-import {splitPlans,absolute,latest,matchesQuote,narration} from './scene.js?v=0911';
-import { canonical, closed, phases, tracked } from './lifecycle.js?v=0911';
-import { timeline, describeDays, findSkip, skipBlocked } from './time.js?v=0911';
+import {read} from './reply.js?v=0912'
+import {decode,adapt,normalize,record,english,relationLabel} from './schema.js?v=0912'
+import {hasRelationCue,pair,relationLike,verifyRelation} from './relation.js?v=0912';
+import {profileRoles,jobRoles,caution,former,prioritize} from './npc.js?v=0912';
+import {decision,readable,importance} from "./policy.js?v=0912";
+import {readScene,splitPlans,absolute,latest,matchesQuote,narration} from './scene.js?v=0912';
+import { canonical, closed, phases, tracked } from './lifecycle.js?v=0912';
+import { timeline, describeDays, findSkip, skipBlocked } from './time.js?v=0912';
 export { timeline, describeDays };
 
 export const types = ['현재', '부재', '인물', '장소', '설정', '인지', '일정', '사건'];
@@ -43,6 +43,11 @@ export function hashText(s) {
 }
 export function clock(db,chat){
   const tl=timeline(chat,db.skips,stamp);
+  // 이전 채팅에서 이어 온 이야기: 새 채팅의 첫 RP 날짜까지 흐른 날을 더한다.
+  if(db.storyDate)for(const [i,m] of chat.entries()){
+    const first=readScene(m,i);
+    if(first?.date){tl.lead=Math.max(0,(Date.parse(first.date)-Date.parse(db.storyDate))/864e5-(tl.at[i]||0));break}
+  }
   const rp=latest(chat);
   if(rp?.loc){
     const prev=latest(chat,rp.id-1);
@@ -132,7 +137,7 @@ export function status(f, chat, tl) {
   if (chat && invalid(f, chat)) return { state: 'invalid', note: '근거 변경' };
   const index = f.source ?? f.at;
   if (index == null || !tl) return f.stale ? { state: 'stale', note: '시점 확인' } : { state: 'ok' };
-  const days = tl.now - (tl.at[Math.min(index, tl.at.length - 1)] ?? 0)+(f.forkAge||0);
+  const days = tl.now - (tl.at[Math.min(index, tl.at.length - 1)] ?? 0)+(f.forkAge||0)+(f.forkDate?tl.lead||0:0);
   if(f.forkUncertain)return {state:scene(f)?'stale':'unsure',note:'분기 전 기록 · 시점 확인',days};
   if(days<=0 && f.role==='현 위치' && index<tl.locationBoundary)return {state:'unsure',note:'장소 변경 · 현재 미확인',days:0};
   if (days <= 0) return { state: 'ok', days: 0 };
@@ -274,7 +279,7 @@ function clean(f) {
   if (Number.isFinite(f.due) && f.due >= 0) entry.due = f.due;
   return entry;
 }
-export const version = f => ({personId:f.personId,targetId:f.targetId,target:f.target,relationType:f.relationType,direction:f.direction,en:f.en,history:f.history, forkAge:f.forkAge,forkUncertain:f.forkUncertain,evidence:f.evidence, impact:f.impact, phase:f.phase, role:f.role, who:f.who, text: f.text, type: f.type, place: f.place, links: f.links, source: f.source, proof: f.proof, at: f.at, atProof: f.atProof, due: f.due, origin: f.origin });
+export const version = f => ({personId:f.personId,targetId:f.targetId,target:f.target,relationType:f.relationType,direction:f.direction,en:f.en,history:f.history, forkAge:f.forkAge,forkUncertain:f.forkUncertain,forkDate:f.forkDate,evidence:f.evidence, impact:f.impact, phase:f.phase, role:f.role, who:f.who, text: f.text, type: f.type, place: f.place, links: f.links, source: f.source, proof: f.proof, at: f.at, atProof: f.atProof, due: f.due, origin: f.origin });
 function write(db, old, entry) {
   if (!old) { db.facts.push(entry); return; }
   const keep = { key: old.key };
@@ -286,7 +291,7 @@ function write(db, old, entry) {
   
   // 내용이 그대로면 이력을 늘리지 않는다.
   if (old.phase !== entry.phase || old.text !== entry.text || old.place !== entry.place) keep.prev = [version(old), ...(old.prev || [])].slice(0, keepPrev(entry));
-  for (const k of ['forkAge','forkUncertain','evidence','impact','phase','due', 'origin', 'at', 'atProof']) delete old[k];
+  for (const k of ['forkAge','forkUncertain','forkDate','evidence','impact','phase','due', 'origin', 'at', 'atProof']) delete old[k];
   Object.assign(old, entry, keep);
 }
 function locate(db, entry) {

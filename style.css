@@ -288,3 +288,6 @@ button#asis-badge[hidden]{display:none!important}
 #asis .person-more .rel-body{overflow-wrap:anywhere}
 @media(min-width:620px){#asis .person-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 #asis .rel-panel>section{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:0;border:0;background:none}
+#asis-choices.ob-story>div{display:grid;gap:8px;margin-top:12px}
+#asis-choices.ob-story>div>button{min-height:44px;padding:10px 14px;text-align:center;border-radius:10px;background:var(--fill)}
+#asis-choices.ob-story>div>button.primary{background:var(--key);color:var(--keyink);font-weight:700}

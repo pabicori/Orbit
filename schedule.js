@@ -1,6 +1,6 @@
-import {read} from './reply.js?v=0911'
-import {matchesQuote} from './scene.js?v=0911'
-import {stamp,evaluate,prompt,instant,normalizeDates,parseList,carry,applies,kind,describe} from './engine.js?v=0911'
+import {read} from './reply.js?v=0912'
+import {matchesQuote} from './scene.js?v=0912'
+import {timeAt,carryOver,stamp,evaluate,prompt,instant,normalizeDates,parseList,carry,applies,kind,describe} from './engine.js?v=0912'
 const ctx=()=>SillyTavern.getContext(), K='rp_schedule_v1'
 const db=()=>ctx().extensionSettings[K]??={worlds:[]}
 const meta=()=>ctx().chatMetadata[K]??={marks:[]}
@@ -108,7 +108,7 @@ function save(){
 function clock(chat=ctx().chat){
  let now
  const mine=marks()
- chat.forEach((m,i)=>{now=stamp(mine.findLast(x=>x.i===i&&x.text===m.mes&&x.clock)?.clock||m.mes||'')||now})
+ chat.forEach((m,i)=>{now=timeAt(mine,i,m)||now})
  return now
 }
 function record(data){
@@ -391,6 +391,7 @@ export function info(){
  const next=now?.t&&today(w,now).find(x=>x.t>now.t)
  return {busy,name:w.name,pending:w.pending.length,changed:w.changed,count:active.length,next:next?next.t:'없음',date:now?dateText(now)+' '+now.t:'',hint}
 }
+export {carryOver}
 export function analyzing(){return busy}
 async function source(book){
  const data=await ctx().loadWorldInfo(book)
