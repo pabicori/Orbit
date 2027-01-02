@@ -1,13 +1,14 @@
-import {relation,section} from './people.js?v=0913';
-import {cardRelation} from './card-fields.js?v=0913';
-import {read} from './reply.js?v=0913'
-import {decode,adapt,normalize,record,english,relationLabel} from './schema.js?v=0913'
-import {hasRelationCue,pair,relationLike,verifyRelation} from './relation.js?v=0913';
-import {profileRoles,jobRoles,caution,former,prioritize} from './npc.js?v=0913';
-import {decision,readable,importance} from "./policy.js?v=0913";
-import {readScene,splitPlans,absolute,latest,matchesQuote,narration} from './scene.js?v=0913';
-import { canonical, closed, phases, tracked } from './lifecycle.js?v=0913';
-import { timeline, describeDays, findSkip, skipBlocked } from './time.js?v=0913';
+import {relation,section} from './people.js?v=0914';
+import {chatRelation,ended,nameless,progresses,christen} from './family.js?v=0914';
+import {cardRelation} from './card-fields.js?v=0914';
+import {read} from './reply.js?v=0914'
+import {decode,adapt,normalize,record,english,relationLabel} from './schema.js?v=0914'
+import {hasRelationCue,pair,relationLike,verifyRelation} from './relation.js?v=0914';
+import {profileRoles,jobRoles,caution,former,prioritize} from './npc.js?v=0914';
+import {decision,readable,importance} from "./policy.js?v=0914";
+import {readScene,splitPlans,absolute,latest,matchesQuote,narration} from './scene.js?v=0914';
+import { canonical, closed, phases, tracked } from './lifecycle.js?v=0914';
+import { timeline, describeDays, findSkip, skipBlocked } from './time.js?v=0914';
 export { timeline, describeDays };
 
 export const types = ['현재', '부재', '인물', '장소', '설정', '인지', '일정', '사건'];
@@ -337,6 +338,8 @@ function objection(db, chat, entry, old, basis, tl, map, flagged) {
   const away = ['현 위치', '거주지'].includes(entry.role) && db.facts.find(f => f !== old && sameName(f.who, entry.who, map) && (f.role === '부재' || f.type === '부재') && live(f) && differs(f) && (f.source ?? f.at ?? -1) <= entry.source);
   const clash = away || (live(old) && entry.role !== '현 위치' && differs(old) ? old : null);
   if (!clash) return '';
+  // 캐시트는 이야기 시작 전 설정이다. 대화에서 확인된 내용이 우선한다.
+  if (clash===old && old.origin==='card' && !old.pin && basis!=='대사') return '';
   if (basis === '대사') return '인물의 발언이라 사실 여부 미확인 · 기존: ' + clash.key;
   if (!moved && REMOTE.test(m.mes)) return '통화·사진·꿈 장면이라 실제 위치 미확인 · 기존: ' + clash.key;
   if (!m.is_user && !moved) return '변경 근거 없이 기존 설정과 충돌 · 기존: ' + clash.key;
@@ -414,10 +417,28 @@ export function merge(db, chat, ids, raw, range = false, flags = {}, review = fa
   const tl = clock(next, chat);
   for (const { entry, basis, quote, screenKey, unsure } of good) {
     if(approval && !review && entry.type==='현재' && entry.role!=='현 위치'){report.dropped++;continue;}
-    if (basis === '추측') { report.dropped++; continue; }
-    const relation=!review&&relationLike(entry);
-    if(relation&&(!quote||entry.role==='관계'&&!hasRelationCue(quote)||!matchesQuote(chat[entry.source].mes,quote))){report.dropped++;report.issues.push('관계 원문 누락 · '+entry.key);continue;}
-    const relationRisk=relation?verifyRelation(entry,quote,[chat[entry.source].mes]):'';
+    const relation=!review&&(relationLike(entry)||entry.role==='과거 관계'&&/이혼|헤어|파혼|결별|divorc|broke|separat/i.test(quote))&&entry.type!=='사건';
+    if (basis === '추측' && !relation) { report.dropped++; continue; }
+    let relationRisk='',proven=false,split=null;
+    if(relation){
+      nameless(entry);
+      const mes=chat[entry.source].mes,exact=entry.role==='관계'&&quote&&matchesQuote(mes,quote)&&(entry.role!=='관계'||hasRelationCue(quote));
+      if(exact)relationRisk=verifyRelation(entry,quote,[mes]);
+      if(!exact||relationRisk){
+        // 한 문장에 두 이름과 관계가 모두 적혀 있지 않아도, 앞뒤 대화로 확인되면 인정한다.
+        const near=[];for(let i=Math.max(0,entry.source-2);i<=entry.source+1&&i<chat.length;i++)near.push(chat[i].mes);
+        const texts=ids.flatMap(i=>[chat[i].name||'',chat[i].mes]).concat(near);
+        const people=[...(speakers||[]),...next.facts.flatMap(f=>[f.who,...(f.role==='관계'?f.links||[]:[])]),...(next.dictionary||[]).flat()].filter(Boolean);
+        const over=entry.role==='과거 관계'?ended(entry,quote,mes,texts,people):null;
+        const why=entry.role==='관계'?chatRelation(entry,quote,mes,near,texts,people):entry.role==='과거 관계'?over:quote&&matchesQuote(mes,quote)?verifyRelation(entry,quote,[mes]):null;
+        if(why===null){report.dropped++;report.issues.push('관계 근거 없음 · '+entry.key);continue;}
+        relationRisk=why;
+      }
+      proven=!relationRisk&&(entry.role==='관계'||entry.evidence===quote);
+      // 헤어진 것이 확인되면 지금의 부부·연인 관계를 지난 관계로 바꾼다.
+      if(entry.role==='과거 관계'&&!relationRisk)split=next.facts.find(f=>pair(f)&&pair(f)===pair({...entry,role:'관계'})&&['spouse','husband','wife','partner'].includes(f.relationType)&&!f.lock&&!f.pin)||null;
+      if(proven&&entry.role==='관계')christen(next,entry,chat.slice(Math.max(0,entry.source-2),entry.source+2).map(m=>m.mes));
+    }
     const map = aliases(next.facts), proof = entry.proof;
     let exact=next.facts.find(f=>f.key===entry.key);
     if(entry.phase && !exact && entry.who){
@@ -426,8 +447,8 @@ export function merge(db, chat, ids, raw, range = false, flags = {}, review = fa
       if(candidates.length===1)exact=candidates[0];
     }
     if(review&&!exact){report.bad++;report.issues.push('연결할 일정 없음 · '+entry.key);continue;}
-    let old=entry.phase ? exact : locate(next,entry);
-    if(old?.role==='관계' && (old.lock||entry.role!=='관계')){report.covered++;continue;}
+    let old=split || (entry.phase ? exact : locate(next,entry));
+    if(old?.role==='관계' && old!==split && (old.lock||entry.role!=='관계')){report.covered++;continue;}
     if(!review && closed(old) && tracked(entry) && !closed(entry) && entry.source>old.source) old=null;
     if(old && tracked(old) && !entry.phase && entry.type!=='사건') entry.phase=old.phase;
     if(review && (!old || !tracked(old) || !entry.phase || closed(old) || old.lock || old.phase===entry.phase)) continue;
@@ -445,8 +466,10 @@ export function merge(db, chat, ids, raw, range = false, flags = {}, review = fa
     if (buried(next, entry)) { report.dropped++; continue; }
     if (old && !invalid(old, chat) && old.source > entry.source) { report.covered++; continue; }
     const unknown=speakers && entry.who && ![...speakers,...ids.flatMap(i=>[chat[i].name,chat[i].mes]),...next.facts.map(f=>f.who),...(next.dictionary||[]).map(pair=>pair[1])].some(t=>String(t||'').includes(entry.who));
-    const risk = review ? "" : ['나이','생년월일','출신지'].includes(entry.role)&&(!entry.who||!quote||!matchesQuote(chat[entry.source].mes,quote))?'인물 정보 근거 확인':decision(approval,entry,old,basis,quote && matchesQuote(chat[entry.source].mes,quote));
-    const why = relationRisk || holds.get(screenKey) || holds.get(entry.source+'|'+entry.key) || (!review && approval && caution(entry,quote)) || (unknown ? '원문에서 인물 표기를 확인할 수 없어요' : '') || (entry.phase && old && (old.lock || basis==='대사' || flags[proof]?.length) ? '상태 변경 근거 확인' : '') || objection(next, chat, entry, old, basis, tl, map, flags[proof]?.some(n => sameName(n, entry.who, map))) || risk || (unsure && approval ? '기억 유형 확인 필요' : '');
+    const risk = review ? "" : ['나이','생년월일','출신지'].includes(entry.role)&&(!entry.who||!quote||!matchesQuote(chat[entry.source].mes,quote))?'인물 정보 근거 확인'
+      :proven&&approval!=='manual'&&approval?(old&&old!==split&&old.text!==entry.text&&!progresses(old,entry)?'기존 관계와 달라요 · 기존: '+old.text:'')
+      :decision(approval,entry,old?.origin==='card'&&!old.pin&&!old.lock?null:old,basis,quote && matchesQuote(chat[entry.source].mes,quote));
+    const why = relationRisk || holds.get(screenKey) || holds.get(entry.source+'|'+entry.key) || (!review && approval && caution(entry,quote)) || (unknown&&!proven ? '원문에서 인물 표기를 확인할 수 없어요' : '') || (entry.phase && old && (old.lock || basis==='대사' || flags[proof]?.length) ? '상태 변경 근거 확인' : '') || objection(next, chat, entry, old, basis, tl, map, flags[proof]?.some(n => sameName(n, entry.who, map))) || risk || (unsure && approval ? '기억 유형 확인 필요' : '');
     if (why === 'same') { report.covered++; continue; }
     if (why) {
       if(old)entry.key=old.key;
@@ -456,7 +479,7 @@ export function merge(db, chat, ids, raw, range = false, flags = {}, review = fa
       visible.add(entry.source); report.held++; continue;
     }
     if (!old) entry.key = freeKey(next, entry);
-    if(next.held)next.held=next.held.filter(h=>h.entry.key!==entry.key||h.entry.source>entry.source);
+    if(next.held)next.held=next.held.filter(h=>h.entry.key!==entry.key&&!(proven&&pair(entry)&&pair(h.entry)===pair(entry))||h.entry.source>entry.source);
     report.changes.push({key:entry.key,source:entry.source,before:old?.text,after:entry.text,phase:entry.phase,quote:quote?.slice(0,100)});
     write(next, old, entry);
     report.changes.push(...splitPlans(next,chat,[old||entry]));
@@ -653,6 +676,7 @@ export async function build(db, sceneText, budget, count, chat = null, _boundary
   const rp=chat&&latest(chat);
   const userHubs=new Set(hubs.map(norm));
   const loc=rp?.id>=tl?.boundary && rp?.loc && !route ? rp.loc.toLowerCase() : '';
+  const kinTalk=/아들|딸|아이|아기|애들|우리 애|자식|아내|남편|여보|와이프|가족|식구|부모|엄마|아빠|어머니|아버지|형제|자매|남매|동생|언니|누나|오빠|\b(?:son|daughter|child|children|kids?|baby|wife|husband|family|parents?|mom|mother|dad|father|brother|sister|siblings?)\b/i.test(raw);
   const locationHit=k=>loc&&[k,...(map.get(k)||[])].some(a=>mentions(a,loc,norm(loc)));
   for (const r of rows) {
     r.via = r.keys.filter(k => !hub.has(k)).map(reach).find(Boolean);
@@ -732,6 +756,8 @@ export async function build(db, sceneText, budget, count, chat = null, _boundary
         if(r.destination||place||near||(person&&(f.role==='근무지'?work:home))||(!person&&r.via&&f.links.some(k=>hit(norm(k)))))set('direct',r.destination?'도착지':'직접 언급');
       }
       else if(r.via)set(f.type==='사건'?'event':'direct','직접 언급');
+      // "우리 아들은?"처럼 이름 없이 가족을 말하면 사용자의 가족을 넣는다.
+      else if(kinTalk&&f.role==='관계'&&section(f,f.who)!=='기타 관계'&&r.keys.some(k=>userHubs.has(k)))set('direct','가족 언급');
       else if(near)set('meaning','의미 유사');
       else if(link && (f.type==='인지'||f.role==='인지'))set('link','인지 연결');
     }

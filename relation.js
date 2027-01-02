@@ -1,4 +1,4 @@
-import {matchesQuote,narration} from './scene.js?v=0913'
+import {matchesQuote,narration} from './scene.js?v=0914'
 const norm=s=>String(s||'').normalize('NFKC').toLowerCase().trim().replace(/\s+/g,' ');
 export function pair(f){
  if(f?.role!=='관계'||!f.who)return '';

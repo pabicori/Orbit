@@ -1,25 +1,25 @@
-import * as people from './people.js?v=0913';
-import * as archive from './history.js?v=0913';
-import * as schedule from './schedule.js?v=0913';
-import {forkWorld,restoreBranch,joinStory} from './branch.js?v=0913';
-import {pair} from './relation.js?v=0913';
-import {selectPrompt,profileRoles} from './npc.js?v=0913';
-import {payload,COLLECT,CARD,REVIEW} from './collection.js?v=0913';
-import {persist} from './storage.js?v=0913';
-import {readable,copyLegacy,fromCompanion} from "./policy.js?v=0913";
-import {latest} from './scene.js?v=0913';
-import * as sheet from './sheet.js?v=0913';
-import * as charm from './charm.js?v=0913';
-import {closed,tracked,phases,rename} from './lifecycle.js?v=0913';
-import * as jev from './jev.js?v=0913';
-import * as core from './core.js?v=0913';
-import { JUDGE, retryHint } from './prompts.js?v=0913';
-import { embedSource, syncIndex, searchIndex, dropIndex } from './search.js?v=0913';
+import * as people from './people.js?v=0914';
+import * as archive from './history.js?v=0914';
+import * as schedule from './schedule.js?v=0914';
+import {forkWorld,restoreBranch,joinStory} from './branch.js?v=0914';
+import {pair} from './relation.js?v=0914';
+import {selectPrompt,profileRoles} from './npc.js?v=0914';
+import {payload,COLLECT,CARD,FAMILY,REVIEW} from './collection.js?v=0914';
+import {persist} from './storage.js?v=0914';
+import {readable,copyLegacy,fromCompanion} from "./policy.js?v=0914";
+import {latest} from './scene.js?v=0914';
+import * as sheet from './sheet.js?v=0914';
+import * as charm from './charm.js?v=0914';
+import {closed,tracked,phases,rename} from './lifecycle.js?v=0914';
+import * as jev from './jev.js?v=0914';
+import * as core from './core.js?v=0914';
+import { JUDGE, retryHint } from './prompts.js?v=0914';
+import { embedSource, syncIndex, searchIndex, dropIndex } from './search.js?v=0914';
 
 const { roles, types, slot, invalid, fresh, stamp, status: stateOf, describeDays } = core;
 const ctx = () => SillyTavern.getContext(), c = ctx();
 const DEFAULTS = {
-  auto: false, cardAuto:true, deleteWithSource:true, skip: true, approval:"balanced", includeHidden:false, hideBadge:false, hideBar:false, step: 20, budget: 300, fade: 7, reply: 3000, profile: '', reference: false,
+  auto: false, cardFirst:false, deleteWithSource:true, skip: true, approval:"balanced", includeHidden:false, hideBadge:false, hideBar:false, step: 20, budget: 300, fade: 7, reply: 3000, profile: '', reference: false,
   selectSource:false, screenNpc:false, dedupe: true, embed: false, embedMin: 0.35, judge: false, judgeProfile: '', judgeMode:'profile', jevThreshold:0.85, regen: false,
 };
 const opts = c.extensionSettings.asIsNext ??= {};
@@ -31,7 +31,7 @@ if(!opts.keySpace){
 }
 jev.configure(opts.keySpace);
 const drafts=new Map();
-import * as schema from './schema.js?v=0913'
+import * as schema from './schema.js?v=0914'
 const db = () => {const d=ctx().chatMetadata.asIsNext??fresh();return d.schemaVersion===2&&d.kinChecked?d:schema.normalize(d)};
 const id = () => ctx().getCurrentChatId();
 const $ = s => document.querySelector(s);
@@ -251,7 +251,7 @@ schedule.hooks.error=e=>{status=e.message||String(e);toastr.error(status,'Orbit'
 
 /* ───────── 비용 기록 · 채팅별, 추정치 ───────── */
 
-import * as translation from './translation.js?v=0913'
+import * as translation from './translation.js?v=0914'
 const WAIT=4000; // 번역 때문에 답변을 미루는 최대 시간
 async function translateLines(meta,lines,active,wait=WAIT){
  const send=active&&opts.profile&&meta===ctx().chatMetadata?async items=>{
@@ -495,11 +495,55 @@ async function collectAll() {
   while (!stopAll && done < calls * 2 && id() === key && pending().length && await collect(pending().slice(0, opts.step), true)) done++;
   toastr.info(done + '번 수집했어요', 'Orbit');
 }
+/** 이미 수집한 대화까지 처음부터 읽어 가족·관계만 다시 찾는다. 다른 기억과 수집 위치는 건드리지 않는다. */
+async function rescanFamily(){
+  check();if(needProfile())return;
+  const x=ctx(),key=id(),meta=x.chatMetadata,chat=x.chat,all=chat.map((_,i)=>i).filter(i=>readable(chat[i],true));
+  if(!all.length)throw Error('읽을 대화가 없어요');
+  const parts=[];let part=[],size=0;
+  for(const i of all){const n=chat[i].mes.length;if(part.length&&(size+n>24000||part.length>=40)){parts.push(part);part=[];size=0}part.push(i);size+=n}
+  parts.push(part);
+  const hidden=all.filter(i=>chat[i].is_system).length;
+  if(!confirm('대화 '+all.length+'개'+(hidden?'(숨긴 메시지 '+hidden+'개 포함)':'')+'를 다시 읽어 가족·관계만 찾을까요? 수집용 AI를 약 '+parts.length+'번 호출해요. 다른 기억은 그대로 둬요.'))return;
+  const start=structuredClone(db()),marks=chat.map(stamp);delete start.undo;
+  const gone=(start.tombs||[]).filter(t=>t.pair);
+  if(gone.length&&confirm('전에 삭제한 관계 '+gone.length+'개가 있어요.\n'+gone.slice(0,6).map(t=>'· '+t.who+' — '+t.text).join('\n')+'\n대화에 나오면 이 관계도 다시 넣을까요? 취소하면 계속 빼 둬요.'))await edit(d=>{for(const t of gone)core.unblock(d,t.id)});
+  const same=ref=>id()===key&&ctx().chatMetadata===meta&&meta.asIsNext===ref&&marks.every((v,i)=>ctx().chat[i]&&stamp(ctx().chat[i])===v);
+  const speakers=[x.name1,x.name2,x.characters?.[x.characterId]?.name],total=parts.length;
+  let ref=meta.asIsNext,found=0,held=0,failed=0,done=0,note='';
+  stopper=new AbortController();
+  try{
+    while(parts.length){
+      const ids=parts.shift();
+      busy='가족·관계 찾는 중 '+(++done)+' / '+Math.max(total,done+parts.length);refresh();
+      const prev=structuredClone(db());delete prev.undo;
+      const kin=prev.facts.filter(f=>['관계','과거 관계','인물 별칭'].includes(f.role));
+      let data;
+      try{
+        const input={...payload(x,{...opts,includeHidden:true},ids,prev),existing:kin.slice(-120).map(f=>({key:f.key,who:f.who,target:f.target,relationType:f.relationType,role:f.role,text:f.text}))};
+        data=core.readReply(await ask('수집',opts.profile,FAMILY,input,opts.reply,stopper.signal),chat,ids);
+      }catch(e){if(stopper.signal.aborted)break;failed++;note=e.message;continue}
+      if(stopper.signal.aborted)break;
+      if((data.cut||data.complete===false)&&ids.length>1){const h=Math.ceil(ids.length/2);parts.unshift(ids.slice(0,h),ids.slice(h));continue}
+      const changes=(data.changes||[]).filter(f=>f&&/^(?:관계|과거 관계|인물 별칭|relation(?:ship)?|past_relation(?:ship)?|alias|family|kinship)$/i.test(f.role)).map(f=>{const c={...f};delete c.ref;return c});
+      if(!changes.length)continue;
+      if(!same(ref))throw Error('그사이 채팅이나 기억이 바뀌어 멈췄어요');
+      let next;
+      try{next=core.merge(prev,chat,ids,{complete:true,changes},false,{},false,speakers,opts.approval)}catch(e){failed++;note=e.message;continue}
+      found+=next.report.applied;held+=next.report.held;
+      next.done=structuredClone(prev.done);next.undo={prev:start,label:'가족·관계 다시 찾기 취소'};
+      if(!await save(next))throw Error('저장하지 못했어요');
+      ref=meta.asIsNext;
+    }
+    status='가족·관계 다시 찾기 '+(stopper.signal.aborted?'멈춤':'완료')+' · 반영 '+found+'건'+(held?' · 검토함 '+held+'건':'')+(failed?' · '+failed+'개 구간은 읽지 못했어요('+note+')':'');
+    toastr[failed?'warning':'success'](status,'Orbit',{timeOut:8000});
+  }finally{busy='';stopper=null;refresh()}
+}
 const stop = () => { stopAll = true; stopper?.abort(); };
 
 /* ───────── 캐릭터·페르소나 분석 ───────── */
 
-import {fields,fill,batches as cardBatches} from './card-fields.js?v=0913'
+import {fields,fill,batches as cardBatches} from './card-fields.js?v=0914'
 async function cards(full=false) {
   const x = ctx(), group = x.groupId && x.groups?.find(g => g.id === x.groupId);
   if (group) await x.unshallowGroupMembers?.(x.groupId); else if (x.characterId !== undefined) await x.unshallowCharacter?.(x.characterId);
@@ -515,7 +559,7 @@ const cardTried=new Set();
 /** 아직 분석하지 않은 채팅이면 첫 수집 때 캐시트와 페르소나의 기본 정보부터 읽는다. */
 async function firstCard(quiet){
   const key=id(),x=ctx();
-  if(!opts.cardAuto||db().card||x.groupId&&quiet||quiet&&cardTried.has(key))return false;
+  if(!opts.cardFirst||db().card||x.groupId&&quiet||quiet&&cardTried.has(key))return false;
   cardTried.add(key);
   const input=await cards(true);
   if(id()!==key||![input.user.persona,...input.characters.flatMap(a=>[a.description,a.personality,a.scenario])].some(s=>s.trim()))return false;
@@ -1414,6 +1458,7 @@ const views = {
     const search=elm(p,'input','',{type:'search',placeholder:'이름, 장소, 내용 검색',value:relQuery});
     search.setAttribute('aria-label','관계 검색');
     const tools=elm(p,'section')
+    btn(tools,'대화에서 가족·관계 다시 찾기',rescanFamily).className='primary'
     btn(tools,'인물·관계 가져오기',()=>open('가져오기'))
     btn(tools,'＋ 정보 추가',()=>editor())
     const filters=elm(p,'div','',{className:'rel-filters'});
@@ -1503,7 +1548,14 @@ const views = {
       elm(p,'small',profile?.name||'수집 프로필을 선택하세요');
       btn(p, '다음 구간 수집', () => collect());
       if (wait.length > opts.step) btn(p, '남은 구간 모두', collectAll);
+      btn(p,'대화에서 가족·관계 다시 찾기',rescanFamily);
       btn(p, db().card?'캐릭터·페르소나 다시 분석':'캐릭터·페르소나 분석', ()=>analyzeCard());
+      const sheet=db().facts.filter(f=>f.origin==='card');
+      if(sheet.length)btn(p,'캐시트에서 온 기억 지우기 '+sheet.length,()=>{
+        if(!confirm('캐시트·페르소나에서 가져온 기억 '+sheet.length+'개를 지울까요? 대화에서 수집한 기억은 남아요.'))return;
+        const prev=structuredClone(db());delete prev.undo;
+        return edit(d=>{d.facts=d.facts.filter(f=>f.origin!=='card');if(d.held)d.held=d.held.filter(h=>h.entry.origin!=='card');delete d.card;d.undo={prev,label:'캐시트 기억 지우기 취소'}});
+      });
       if (db().undo) btn(p, db().undo.label||(db().undo.migration?'가져오기 취소':'직전 수집 취소'), async () => { check(); const u = db().undo; await save(core.reindex(structuredClone(u.prev), x.chat)); status = '수집 취소됨'; refresh(); });
       if(db().collectionPaused){
         elm(dlg,'small','이 채팅의 자동 수집은 잠시 멈췄어요. 직접 수집에 성공하면 기존 설정으로 돌아갑니다.');
@@ -1737,7 +1789,7 @@ const views = {
     elm(panel,'small','영문이 없는 기존 기억과 일정은 답변 생성 시 주입할 문구만 수집용 프로필로 번역합니다. 추가 호출이 발생할 수 있으며 실패 시 원문을 유지합니다.');
     elm(panel, 'small', '선택한 모델에 수집할 원문과 관련 기억을 보냅니다.');
 
-    rows([['hideBadge','입력창 Orbit 버튼 숨기기'],['hideBar','입력창 위 요약 숨기기'],['deleteWithSource','원본 메시지 삭제 시 수집 기억도 삭제'],['auto', '자동 수집'], ['cardAuto', '첫 수집 때 캐시트·페르소나도 분석'], ['skip', '시간 스킵이 보이면 바로 수집'], ['step', '한 번에 수집할 메시지', 1, 100], ['reply', '수집 응답 한도 토큰', 500, 16000], ['reference', '수집할 때 캐릭터 설명·페르소나 함께 전송']]);
+    rows([['hideBadge','입력창 Orbit 버튼 숨기기'],['hideBar','입력창 위 요약 숨기기'],['deleteWithSource','원본 메시지 삭제 시 수집 기억도 삭제'],['auto', '자동 수집'], ['cardFirst', '첫 수집 때 캐시트·페르소나도 분석'], ['skip', '시간 스킵이 보이면 바로 수집'], ['step', '한 번에 수집할 메시지', 1, 100], ['reply', '수집 응답 한도 토큰', 500, 16000], ['reference', '수집할 때 캐릭터 설명·페르소나 함께 전송']]);
     card('기억 주입');
     rows([['selectSource','AI 원문 선별 · 보충 기억만']]);
     elm(panel,'small','후보가 있으면 생성 전 수집 프로필에 최근 장면과 최대 12건의 기억·근거 일부를 전송합니다. NPC 제약과 고정 기억은 선별 대상에서 제외합니다.');

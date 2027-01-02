@@ -1,5 +1,5 @@
-import {family,relationKeys} from './people.js?v=0913'
-import {keyOf} from './relation.js?v=0913'
+import {family,relationKeys} from './people.js?v=0914'
+import {keyOf} from './relation.js?v=0914'
 const labels=new Map()
 for(const [kind,words] of Object.entries({
  father:'father dad 아버지 아빠',mother:'mother mom 어머니 엄마',parent:'parents parent 부모 부모님',
