@@ -1,5 +1,5 @@
-import {fresh,clock,resolve,status,stamp,refreshStale,reindex} from './core.js?v=0912';
-import {latest} from './scene.js?v=0912';
+import {fresh,clock,resolve,status,stamp,refreshStale,reindex} from './core.js?v=0913';
+import {latest} from './scene.js?v=0913';
 
 function snapshot(state){
  const {forkBackup,undo,...live}=state;
@@ -20,7 +20,7 @@ export function forkWorld(source,oldChat,current,chat,w,go=false){
   const copy=structuredClone(f);
   for(const k of ['prev','restored','source','proof','at','atProof','origin','forkAge','forkUncertain','forkDate'])delete copy[k];
   if(item.prev)copy.prev=item.prev.map(({source,proof,at,atProof,...p})=>p)
-  copy.origin='branch';copy.at=at;
+  copy.origin=go&&item.origin==='card'?'card':'branch';copy.at=at;
   if(at>=0)copy.atProof=stamp(chat[at]);
   copy.forkAge=(st.days||0)+delta;
   if(go){
@@ -33,6 +33,7 @@ export function forkWorld(source,oldChat,current,chat,w,go=false){
  if(go){
   next.worldName=w.as||(original.forkFrom?joinStory(original).worldName:original.worldName)||w.name;
   next.story={from:w.key};
+  if(original.card)next.card=original.card;
   if(since&&!to)next.storyDate=since;
   // 검토함은 원문 번호 없이 그대로 옮긴다.
   if(original.held?.length)next.held=original.held.map(({quote,...h})=>{const e=structuredClone(h.entry);for(const k of ['source','proof','at','atProof'])delete e[k];return {...structuredClone(h),entry:{...e,at,...(at>=0?{atProof:stamp(chat[at])}:{})}}});

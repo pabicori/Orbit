@@ -1,11 +1,13 @@
-import {read} from './reply.js?v=0912'
-import {decode,adapt,normalize,record,english,relationLabel} from './schema.js?v=0912'
-import {hasRelationCue,pair,relationLike,verifyRelation} from './relation.js?v=0912';
-import {profileRoles,jobRoles,caution,former,prioritize} from './npc.js?v=0912';
-import {decision,readable,importance} from "./policy.js?v=0912";
-import {readScene,splitPlans,absolute,latest,matchesQuote,narration} from './scene.js?v=0912';
-import { canonical, closed, phases, tracked } from './lifecycle.js?v=0912';
-import { timeline, describeDays, findSkip, skipBlocked } from './time.js?v=0912';
+import {relation,section} from './people.js?v=0913';
+import {cardRelation} from './card-fields.js?v=0913';
+import {read} from './reply.js?v=0913'
+import {decode,adapt,normalize,record,english,relationLabel} from './schema.js?v=0913'
+import {hasRelationCue,pair,relationLike,verifyRelation} from './relation.js?v=0913';
+import {profileRoles,jobRoles,caution,former,prioritize} from './npc.js?v=0913';
+import {decision,readable,importance} from "./policy.js?v=0913";
+import {readScene,splitPlans,absolute,latest,matchesQuote,narration} from './scene.js?v=0913';
+import { canonical, closed, phases, tracked } from './lifecycle.js?v=0913';
+import { timeline, describeDays, findSkip, skipBlocked } from './time.js?v=0913';
 export { timeline, describeDays };
 
 export const types = ['현재', '부재', '인물', '장소', '설정', '인지', '일정', '사건'];
@@ -307,7 +309,17 @@ function freeKey(db, entry) {
   return key;
 }
 const buried = (db, entry) => {
-  if(pair(entry))return db.blocked.includes(entry.key)||(db.tombs||[]).some(t=>t.pair===pair(entry));
+  // 관계는 지운 것과 같은 내용만 막는다. 틀린 관계를 지웠다고 올바른 관계까지 막지 않는다.
+  if(pair(entry)){
+    const tombs=db.tombs||[];
+    const differs=t=>{
+      const other=JSON.parse(t.pair).find(n=>n!==norm(t.who))||'',old={role:'관계',who:t.who,links:[other],text:t.text},a=relation(old),b=relation(entry);
+      if(!a||!b)return false;
+      const x=section(old,entry.who),y=section(entry,entry.who);
+      return x!==y||x==='기타 관계'&&a!==b;
+    };
+    return tombs.some(t=>t.pair===pair(entry)&&!differs(t))||db.blocked.includes(entry.key)&&!tombs.some(t=>t.id===entry.key);
+  }
   const sk = slot(entry);
   if (db.blocked.some(x => x === entry.key || x === sk)) return true;
   return (db.tombs || []).some(t => norm(t.who) === norm(entry.who) && similar(t.text, entry.text) >= 0.55);
@@ -486,7 +498,7 @@ export function acceptHeld(db, chat, index) {
 }
 
 /** 캐릭터·페르소나에서 얻은 기본 설정. 채팅에서 확정된 내용과 사용자 수정이 항상 우선한다. */
-export function mergeCard(db, raw, mark, sources=[],explicit=[]) {
+export function mergeCard(db, raw, mark, sources=[],explicit=[],{lines=[],revive=false}={}) {
   const data = parseReply(raw);
   if (!Array.isArray(data.changes)) throw Error('불완전한 분석 결과');
   const good = [...explicit.map(x=>decode({...x})),...data.changes].map(x=>{const f=clean(x);if(f&&relationLike(f))f.cardQuote=field(x.quote);return f;}).filter(f => f && !['현재', '부재', '사건', '일정'].includes(f.type) && !['현 위치', '부재'].includes(f.role));
@@ -494,19 +506,35 @@ export function mergeCard(db, raw, mark, sources=[],explicit=[]) {
   const next = structuredClone(db);
   normalize(next);
   let applied = 0;
+  const stopped=[];
+  // 지운 기억은 그대로 막되, 사용자가 다시 넣겠다고 하면 차단을 푼다.
+  const barred=entry=>{
+    if(!buried(next,entry))return false;
+    if(!revive){if(!stopped.some(x=>x.key===entry.key))stopped.push(entry);return true}
+    const sk=slot(entry),p=pair(entry),ids=[entry.key,sk,...(next.tombs||[]).filter(t=>p?t.pair===p:norm(t.who)===norm(entry.who)&&similar(t.text,entry.text)>=0.55).map(t=>t.id)];
+    for(const id of ids)if(id)unblock(next,id);
+    return false;
+  };
   for (const entry of good) {
     canonical(entry,next.dictionary);
+    const sure=relationLike(entry)&&!explicit.some(x=>x.quote===entry.cardQuote&&x.who===entry.who&&x.target===entry.links[0])&&cardRelation(entry,entry.cardQuote,lines);
+    if(sure){
+      const label=relationLabel(sure.type);
+      Object.assign(entry,{type:'인물',role:'관계',who:sure.who,links:[sure.target],relationType:sure.type,direction:['sibling','spouse','friend','partner','colleague','enemy'].includes(sure.type)?'mutual':'subject_to_target',key:sure.who+' · '+sure.target+' 관계',place:'',text:sure.target+'의 '+label,en:sure.type.replace(/_[mf]$/,'').replaceAll('_',' ')+' of '+sure.target});
+      entry.evidence=entry.cardQuote;
+    }
     const listed=explicit.find(x=>x.role==='relation'&&x.who===entry.who&&x.target===entry.links[0]&&x.relationType===entry.relationType&&x.quote===entry.cardQuote)
-    if(listed)entry.evidence=listed.quote
+    if(sure);
+    else if(listed)entry.evidence=listed.quote
     else if(relationLike(entry)&&verifyRelation(entry,entry.cardQuote,sources)){
-      if(pair(entry)&&entry.cardQuote&&sources.some(s=>s?.includes(entry.cardQuote))&&!buried(next,entry)&&!locate(next,entry)&&!(next.held||[]).some(h=>pair(h.entry)===pair(entry))){
+      if(pair(entry)&&entry.cardQuote&&sources.some(s=>s?.includes(entry.cardQuote))&&!barred(entry)&&!locate(next,entry)&&!(next.held||[]).some(h=>pair(h.entry)===pair(entry))){
        entry.origin='card';entry.evidence=entry.cardQuote
        ;(next.held??=[]).push({entry,why:'캐시트 관계 확인 · '+entry.cardQuote})
       }
       continue
     }
     delete entry.cardQuote;
-    if (buried(next, entry)) continue;
+    if (barred(entry)) continue;
     const prior=locate(next,entry)
     if(prior){
       if(prior.origin==='card'&&!prior.pin&&!prior.lock&&prior.text!==entry.text){
@@ -519,7 +547,7 @@ export function mergeCard(db, raw, mark, sources=[],explicit=[]) {
   }
   if(next.held)next.held=next.held.filter(h=>h.entry.origin!=='card'||!pair(h.entry)||!locate(next,h.entry))
   next.card = mark;
-  normalize(next);Object.defineProperty(next, 'report', { value: { applied }, enumerable: false });
+  normalize(next);Object.defineProperty(next, 'report', { value: { applied, stopped }, enumerable: false });
   return next;
 }
 
